@@ -16,18 +16,263 @@
   --font-mono: "JetBrains Mono", monospace;
 }
 
+:root {
+  color-scheme: dark;
+  --target-size: 24px;
+  --autofill-bg: #16181D;
+  --autofill-text: #F8FAFC;
+  --autofill-ring: #38BDF8;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --target-size: 44px;
+  }
+}
+
+html,
+body,
+#root {
+  background-color: #0A0B0E;
+  color: #E2E8F0;
+  margin: 0;
+  padding: 0;
+  min-block-size: 100dvh;
+  overflow-wrap: break-word;
+}
+
+img,
+video {
+  max-inline-size: 100%;
+  block-size: auto;
+}
+
+h1, h2, h3 {
+  text-wrap: balance;
+}
+
+p, li {
+  text-wrap: pretty;
+}
+
+:where(a, code) {
+  overflow-wrap: anywhere;
+}
+
+/* Keep interactive controls comfortable for both mouse and touch */
+:where(button, input:not([type="checkbox"], [type="radio"]), select, textarea) {
+  min-block-size: var(--target-size);
+}
+
+/* Dark theme autofill highlight override (non-color inset ring + dark opaque fill) */
+input:is(:autofill, :-webkit-autofill),
+textarea:is(:autofill, :-webkit-autofill),
+select:is(:autofill, :-webkit-autofill) {
+  box-shadow:
+    inset 0 0 0 2px color-mix(in srgb, var(--autofill-ring) 55%, transparent),
+    inset 0 0 0 100vmax var(--autofill-bg);
+  border-color: color-mix(in srgb, var(--autofill-ring) 55%, transparent);
+  -webkit-text-fill-color: var(--autofill-text);
+  caret-color: var(--autofill-text);
+  transition: background-color 9999s ease-out 0s;
+}
+
+input:is(:autofill, :-webkit-autofill):focus-visible {
+  outline: 2px solid var(--autofill-ring);
+  outline-offset: 2px;
+}
+
+/* Tab indicator without layout shift (works in forced colors mode) */
+[role="tab"] {
+  position: relative;
+}
+
+[role="tab"][aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  border-block-end: 2px solid #38BDF8;
+}
+
+/* Horizontal tablist scroll strip */
+.tab-scroller {
+  display: flex;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: inline proximity;
+  scrollbar-width: none;
+}
+
+.tab-scroller::-webkit-scrollbar {
+  display: none;
+}
+
+.tab-scroller > [role="tab"] {
+  flex: none;
+  scroll-snap-align: start;
+}
+
+/* Safe-area padding utilities for notched mobile devices */
+.safe-pt {
+  padding-top: max(0.75rem, env(safe-area-inset-top, 0px));
+}
+
+.safe-pb {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+}
+
+.safe-px {
+  padding-left: max(1rem, env(safe-area-inset-left, 0px));
+  padding-right: max(1rem, env(safe-area-inset-right, 0px));
+}
+
 /* Custom scrollbars to match Editorial Aesthetic */
+.custom-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #2D3139 #0A0B0E;
+}
+
 .custom-scroll::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
+
 .custom-scroll::-webkit-scrollbar-track {
   background: #0A0B0E;
 }
+
 .custom-scroll::-webkit-scrollbar-thumb {
   background: #2D3139;
   border-radius: 4px;
 }
+
 .custom-scroll::-webkit-scrollbar-thumb:hover {
   background: #38BDF8;
+}
+
+/* Markdown responsive prose refinements */
+.report-table-wrapper {
+  overflow: auto;
+  max-inline-size: 100%;
+  max-block-size: min(560px, 78vh);
+  container-type: inline-size;
+  margin-block: 1.5rem;
+  border: 1px solid #2D3139;
+  border-radius: 0.75rem;
+  background: #0D0F13;
+}
+
+.report-table-wrapper:focus-visible {
+  outline: 2px solid #38BDF8;
+  outline-offset: 2px;
+}
+
+.markdown-body table {
+  inline-size: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.85rem;
+  line-height: 1.55;
+}
+
+.markdown-body thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+}
+
+.markdown-body th,
+.markdown-body td {
+  border-block-end: 1px solid #22262E;
+  border-inline-end: 1px solid #1C2027;
+  padding: 0.65rem 0.85rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.markdown-body th:last-child,
+.markdown-body td:last-child {
+  border-inline-end: 0;
+}
+
+.markdown-body tbody tr:last-child td {
+  border-block-end: 0;
+}
+
+.markdown-body th {
+  background: #16181D;
+  color: #7DD3FC;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+}
+
+.markdown-body td {
+  color: #CBD5E1;
+  min-inline-size: 9rem;
+  max-inline-size: 24rem;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+
+.markdown-body tbody tr:nth-child(even) td {
+  background: rgba(22, 24, 29, 0.35);
+}
+
+.markdown-body tbody tr:hover td {
+  background: rgba(56, 189, 248, 0.05);
+}
+
+.markdown-body tbody td:first-child {
+  color: #F8FAFC;
+  font-weight: 500;
+}
+
+/* Mermaid diagram scaling */
+.mermaid-container svg {
+  max-inline-size: 100%;
+  min-inline-size: min(100%, 420px);
+  height: auto;
+  display: block;
+}
+
+.mermaid-container .node rect,
+.mermaid-container .node polygon,
+.mermaid-container .node circle,
+.mermaid-container .node ellipse {
+  stroke-width: 1.5px;
+}
+
+.mermaid-container .cluster rect {
+  rx: 10px;
+  ry: 10px;
+  stroke-dasharray: 4 3;
+}
+
+.mermaid-container .edgeLabel {
+  font-size: 11px !important;
+  color: #BAE6FD !important;
+}
+
+.markdown-body pre {
+  overflow-x: auto;
+  max-inline-size: 100%;
+  background: #0D0F13;
+  border: 1px solid #2D3139;
+  border-radius: 0.5rem;
+  padding: 0.875rem 1rem;
+  font-size: 0.78rem;
+  margin-block: 1rem;
+}
+
+.markdown-body code:not(pre code) {
+  background: #16181D;
+  border: 1px solid #2D3139;
+  border-radius: 0.25rem;
+  padding: 0.1rem 0.35rem;
+  font-size: 0.85em;
+  color: #7DD3FC;
 }

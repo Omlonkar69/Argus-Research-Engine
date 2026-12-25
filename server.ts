@@ -9,7 +9,7 @@ dotenv.config({ path: ".env.local" });
 dotenv.config();
 
 const app = express();
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 
 // --- SUPABASE AUTH, POSTGRES & STORAGE ---
 const SUPABASE_URL = process.env.SUPABASE_URL || "";
@@ -280,7 +280,11 @@ async function generateContentWithGroq(prompt: string, systemInstruction?: strin
         body: JSON.stringify({
           model: process.env.GROQ_MODEL || "openai/gpt-oss-120b",
           messages: messages,
-          temperature: 0.2
+          temperature: 0.2,
+          max_completion_tokens: 8192,
+          ...((process.env.GROQ_MODEL || "openai/gpt-oss-120b").includes("gpt-oss")
+            ? { reasoning_effort: "medium" }
+            : {}),
         })
       });
 
@@ -606,6 +610,47 @@ app.get("/api/reports/:id/audio", authenticateUser, async (req: any, res) => {
   }
 });
 
+// Helper: Clean Markdown executive summary fallback when all LLM providers fail
+function buildCleanSummaryFallback(
+  topic: string,
+  markdownReport: string,
+  filteredResearch: { title: string; url: string }[]
+): string {
+  const cleanedLines = markdownReport
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(
+      (line) =>
+        line.length > 0 &&
+        !line.startsWith("|") &&
+        !line.startsWith("```") &&
+        !line.startsWith("+---") &&
+        !/^prepared by:/i.test(line) &&
+        !/^date:/i.test(line) &&
+        !/^#\s+deep research portfolio/i.test(line)
+    );
+
+  const proseBlocks = cleanedLines
+    .filter((line) => !line.startsWith("#") && line.length > 40)
+    .slice(0, 6);
+
+  const refs = (filteredResearch || [])
+    .slice(0, 6)
+    .map((s) => `- [${s.title}](${s.url})`)
+    .join("\n");
+
+  return [
+    `## Executive Takeaway`,
+    proseBlocks[0] || `Structured overview of **${topic}** compiled from the full research report.`,
+    ``,
+    `## Core Insights`,
+    ...(proseBlocks.length > 1
+      ? proseBlocks.slice(1).map((p) => `- ${p.replace(/^[-*•]\s+/, "")}`)
+      : [`- Review the **Report** tab for the complete technical analysis and comparisons.`]),
+    ...(refs ? [``, `## Primary References`, refs] : []),
+  ].join("\n");
+}
+
 // Helper: Speech Sanitization Regex Unit
 function sanitizeForSpeech(markdown: string): string {
   return markdown
@@ -749,14 +794,13 @@ To fully exploit the potential of ${topic}, practitioners must understand the la
 2. **Dynamic Processing Units**: Orchestrates parallel computation routines to compute delta modifications without bottlenecking primary systems.
 3. **Optimized Interface System**: Provides human-readable, responsive, and secure telemetry outputs, as noted in ${filteredResearch.slice(0, 1).map(s => `[${s.title}](${s.url})`).join("") || "scholarly publications"}.
 
-\`\`\`
-+-------------------------------------------------+
-|             ${uTopic} CORE MODULES              |
-+-------------------------------------------------+
-|   State Processing -> Analytical Framework      |
-|           ↓                  ↓                  |
-|   Validation Stage  -> Feedback Optimizations   |
-+-------------------------------------------------+
+\`\`\`mermaid
+flowchart LR
+    A["Input Sources & Data"] --> B["Analytical Core Layer"]
+    B --> C["Dynamic Processing Units"]
+    C --> D["Validation & Audit Gate"]
+    D --> E["Telemetry & Output Interface"]
+    D -.->|Feedback Loop| B
 \`\`\`
 
 ## III. PARALLEL EMPIRICAL COMPARISONS & REVEALED SECRETS
@@ -787,55 +831,31 @@ Key taxonomies for future investigation:
     ? `Integrated systems leveraging: ${filteredResearch.map(s => s.title).join(", ")}. It evaluates modular processing cores, parallel computing delta routines, and system interfaces.`
     : `Modular processing core design incorporating parallel computing delta routines, latency tracking interfaces, and robust state engines to optimize operations.`;
 
-  const briefingSummary = `# Chat Title: Argus Research ${new Date().getFullYear()} ${topic}
+  const briefingSummary = `## Executive Takeaway
+Synthesized overview of **${topic}**, integrating primary frameworks and empirical findings from ${filteredResearch.length || "verified"} reference sources. This briefing outlines the core architecture, comparative advantages, and open engineering constraints.
 
-### Title of the Paper:
-Deep Research Synthesis on ${topic}
-
-### Author(s):
-Argus Research Engine
-
-### Journal:
-Argus Science Portfolio
-
-### Volume, Issue, Year:
-Vol 1, Issue 1, ${new Date().getFullYear()}
-
-### Keywords:
-${topic}, synthesis, literature, architecture, analysis
-
-### Objective of paper / Problem addressed:
+## Problem Statement & Context
 ${objectiveText}
 
-### What type of paper is this:
-Theoretical Framework / Literature Review Synthesis
+## Core Mechanisms & Approaches
+- **Analytical Core Layer:** Ingests input signals and maintains deterministic state under varying operational loads.
+- **Dynamic Processing Units:** Orchestrates parallel computation routines to process deltas without bottlenecking throughput.
+- **Validation & Feedback Loop:** Continuously verifies outputs and tunes runtime parameters against baseline thresholds.
 
-### Specific details of solution:
-${solutionText}
+## Key Findings & Comparative Insights
+- **System Grounding:** ${solutionText}
+- **Scalability & Stability:** Modular pipelines improve fault isolation and maintainability over monolithic baselines.
 
-### Target audience:
-System architects, domain researchers, and software engineers interested in ${topic}.
+## Limitations & Open Research Gaps
+- **Live Provider Fallback:** Generated with the local synthesis engine while external LLM endpoints were unavailable or rate-limited.
+- **Hardware & Load Variance:** Empirical optimization margins require benchmark validation in the target deployment environment.
 
-### Application Type:
-Distributed System / Web Application / Data Analytics / Embedded system targeting ${topic}
+## Practical Implications & Next Steps
+- **Target Audience:** System architects, domain researchers, and engineers evaluating ${topic}.
+- **Next Steps:** Re-run synthesis when live LLM providers are available to expand deep quantitative citations.
 
-### Setting / Testing Environment:
-Simulated distributed sandbox environments and audited empirical testbeds.
-
-### Research Design / Methodology / Flow of work:
-Auditing and synthesizing academic literature, running latency tests, and compiling performance comparisons.
-
-### Key findings:
-Discovered advanced scaling mechanisms, latency reduction pathways, and robust validation structures for ${topic}.
-
-### Limitations of paper:
-Gaps in predictive optimization metrics under highly distributed load margins and variable hardware environments.
-
-### Takeaways / Points relevant to my Project:
-Bridges the gap between theoretical calculations and production deployment frameworks for ${topic}.
-
-### Final Reference Citation:
-Argus Synthesis Engine, "Empirical Review on ${topic}," Argus Science Portfolio, ${new Date().getFullYear()}.`;
+## Keywords
+${topic}, system architecture, literature synthesis, engineering analysis, benchmarks`;
 
   return { finalReport, briefingSummary };
 }
@@ -1237,19 +1257,22 @@ Ensure high density, clear analytical language, system paradigms, and empirical 
 Structure:
 # DEEP RESEARCH PORTFOLIO: ${topic.toUpperCase()}
 
-## I. ANALYTICAL EXECUTIVE EXECUTIVE SUMMARY
-Provide a deep overview detailing the core technical paradigms, importance, and market/empirical contexts.
+## I. ANALYTICAL EXECUTIVE SUMMARY
+Provide a deep overview detailing the core technical paradigms, importance, and empirical contexts.
 
 ## II. SYSTEM ARCHITECTURE & STRUCTURAL PARADIGMS
-Trace out theoretical/practical architectural flows, mechanisms, frameworks, and system blueprints.
+Trace out theoretical/practical architectural flows, mechanisms, frameworks, and include ONE crisp, easy-to-understand **Mermaid flowchart diagram** inside a fenced \`\`\`mermaid block:
+- Use \`flowchart TD\` or \`flowchart LR\` with 6–10 concise nodes (2–5 words per node label) grouped into 2–3 logical \`subgraph\` stages if helpful, showing clear directional arrows from inputs through processing stages to outputs and any feedback loop.
+- Always wrap node labels containing parentheses, slashes, brackets, colons, or symbols in double quotes, e.g. \`A["Unit Cell (Sub-wavelength)"]\`.
+- NEVER use ASCII box art (\`+---+\`, \`|---|\`, Unicode box drawing characters), raw HTML inside Mermaid labels, or overly dense text dumps.
 
 ## III. PARALLEL EMPIRICAL COMPARISONS & REVEALED SECRETS
-Compare architectural advantages, key research breakthroughs, and design constraints backed by citation nodes.
+Compare architectural advantages, key research breakthroughs, and design constraints in clean GitHub-Flavored Markdown tables backed by citation nodes.
 
 ## IV. CONCLUSION & RESEARCH TAXONOMY
 Outline forward-looking technology directions, open methodologies, and catalog index.
 
-Compile this full extensive document now. Do not truncate.`;
+Compile this full extensive document completely without truncating mid-table or omitting Section IV.`;
 
     let finalReport = "";
     let briefingSummary = "";
@@ -1315,75 +1338,90 @@ Compile this full extensive document now. Do not truncate.`;
     }
 
     if (!isAdaptiveFallback) {
-      // Specialized Audio Briefing Summary Synthesis Phase (Streamlit feature)
-      sendEvent("state", { agent: "Writer", step: "Briefing Synthesis", message: `Analyzing findings to draft high-efficiency, conversational executive summary brief...` });
+      // Specialized Executive Summary Synthesis Phase
+      sendEvent("state", {
+        agent: "Writer",
+        step: "Briefing Synthesis",
+        message: "Drafting concise, structured executive research summary...",
+      });
 
-      const summaryPrompt = `You are an elite academic synthesizer.
-Based on the following comprehensive analysis report on the topic "${topic}", draft a highly detailed and comprehensive structured summary.
-CRITICAL INSTRUCTIONS:
-- You must write a detailed, thorough explanation for every section of the schema, mixing key findings, theoretical frameworks, architecture designs, and empirical data from the report.
-- Do NOT output short or one-line answers. Each section should be a substantial, informative paragraph that details the report topic thoroughly.
-- If some details are not explicitly present in the report, use relevant context from the report to formulate a comprehensive synthesis rather than writing "Not mentioned" if possible, but keep it accurate to the provided report content.
-- Do NOT use tables. Format your output strictly in this Markdown layout:
+      const summaryPrompt = `You are a senior research analyst writing a crisp, scannable Executive Summary of the research report below on "${topic}".
 
-# Chat Title: Argus Research ${new Date().getFullYear()} ${topic}
+EDITORIAL RULES:
+- Ground EVERY statement, number, mechanism, and limitation strictly in the provided report. Do NOT invent metrics, DOIs, or authors.
+- Write in clear, objective, publication-grade prose—zero meta-language ("In this report...", "Prepared by..."), zero fake journal headers ("Volume, Issue, Year"), and zero raw Markdown tables.
+- Keep paragraphs short (2-3 sentences max) and use concise bullet points with **bold lead-ins** so a researcher can grasp the entire study in 60 seconds.
+- Preserve exact technical terms, physical phenomena, equations/regimes, and quantitative values whenever they appear in the report.
 
-### Title of the Paper:
-Deep Research Synthesis on ${topic}
+Use EXACTLY this Markdown structure:
 
-### Author(s):
-Argus Research Engine
+## Executive Takeaway
+[2-3 crisp sentences capturing the core problem, the central paradigm/breakthrough, and why it matters.]
 
-### Journal:
-Argus Science Portfolio
+## Problem Statement & Context
+[1 short paragraph explaining the bottleneck or limitation in conventional approaches that motivates this topic.]
 
-### Volume, Issue, Year:
-Vol 1, Issue 1, ${new Date().getFullYear()}
+## Core Mechanisms & Approaches
+- **[Approach / Mechanism Name]:** [Concise explanation of how it works and what it enables.]
+(3-5 high-signal bullets grounded in the report.)
 
-### Keywords:
-[Provide 5 comma-separated keywords for this topic]
+## Key Findings & Comparative Insights
+- **[Finding / Metric]:** [Specific result, trade-off, or comparison vs. conventional baselines from the report.]
+(3-5 bullets; omit unverified numbers.)
 
-### Objective of paper / Problem addressed:
-[Provide a comprehensive, detailed overview of the primary problem or objective addressed in this report. Explain the motivations, goals, and challenges analyzed.]
+## Limitations & Open Research Gaps
+- **[Constraint / Gap]:** [Concrete engineering, fabrication, scaling, or theoretical limitation noted in the report.]
+(3-4 bullets.)
 
-### What type of paper is this:
-Theoretical Framework / Literature Review Synthesis
+## Practical Implications & Next Steps
+- **[Application / Direction]:** [Actionable takeaway for engineers or researchers.]
+(2-4 bullets.)
 
-### Specific details of solution:
-[Provide a detailed breakdown of the core solutions, architectures, algorithms, or mechanisms reviewed in the report. Include technical design details.]
+## Keywords
+[5-7 comma-separated technical keywords]
 
-### Target audience:
-[Identify and describe the target end-users, organizations, or research groups interested in this topic, and why they benefit.]
-
-### Application Type:
-[Identify and elaborate on whether this is a Web app / Desktop / Mobile app / Data Analytics / Embedded system / etc. and explain how it applies to the topic.]
-
-### Setting / Testing Environment:
-[Describe in detail the settings, experimental setups, datasets, or testing environments reviewed in the literature.]
-
-### Research Design / Methodology / Flow of work:
-[Detail the methodology, flow of work, or architectural phases described in the research report.]
-
-### Key findings:
-[Detail the main metric improvements, results, experimental outcomes, and performance benchmarks reviewed.]
-
-### Limitations of paper:
-[Analyze and list the limitations, gaps, challenges, or constraints of current research on this topic.]
-
-### Takeaways / Points relevant to my Project:
-[Provide detailed, actionable takeaways showing how these findings inform project architecture and development objectives.]
-
-### Final Reference Citation:
-[Provide a formal academic citation summarizing this collective synthesis]
-
-Report body to summarize:
+Source report to summarize:
 ${finalReport}`;
+
+      const summarySystem =
+        "You are a senior scientific editor producing clean, structured, citation-faithful executive summaries in GitHub-Flavored Markdown. Output only the summary sections requested.";
 
       try {
         if (process.env.GROQ_API_KEY) {
-          briefingSummary = await generateContentWithGroq(summaryPrompt, "You are an elite academic compiler drafting concise text summary briefings.");
+          try {
+            briefingSummary = await generateContentWithGroq(summaryPrompt, summarySystem);
+          } catch (groqErr: any) {
+            console.warn("Groq summary failed, trying OpenRouter:", groqErr.message);
+            if (process.env.OPENROUTER_API_KEY) {
+              try {
+                briefingSummary = await generateContentWithOpenRouter(summaryPrompt, summarySystem);
+              } catch (orErr: any) {
+                console.warn("OpenRouter summary failed, trying Gemini:", orErr.message);
+                const summaryRes = await callGeminiWithRetry({
+                  model: "gemini-3.5-flash",
+                  contents: summaryPrompt,
+                });
+                briefingSummary = summaryRes.text || "";
+              }
+            } else {
+              const summaryRes = await callGeminiWithRetry({
+                model: "gemini-3.5-flash",
+                contents: summaryPrompt,
+              });
+              briefingSummary = summaryRes.text || "";
+            }
+          }
         } else if (process.env.OPENROUTER_API_KEY) {
-          briefingSummary = await generateContentWithOpenRouter(summaryPrompt, "You are an elite academic compiler drafting concise text summary briefings.");
+          try {
+            briefingSummary = await generateContentWithOpenRouter(summaryPrompt, summarySystem);
+          } catch (orErr: any) {
+            console.warn("OpenRouter summary failed, trying Gemini:", orErr.message);
+            const summaryRes = await callGeminiWithRetry({
+              model: "gemini-3.5-flash",
+              contents: summaryPrompt,
+            });
+            briefingSummary = summaryRes.text || "";
+          }
         } else {
           const summaryRes = await callGeminiWithRetry({
             model: "gemini-3.5-flash",
@@ -1392,11 +1430,11 @@ ${finalReport}`;
           briefingSummary = summaryRes.text || "";
         }
       } catch (err: any) {
-        console.error("Custom briefing synthesis failed, falling back to truncated plain text:", err);
-        const reportSnippet = finalReport.length > 4000
-          ? finalReport.substring(0, 4000) + "..."
-          : finalReport;
-        briefingSummary = `Executive research briefing on ${topic}. Here is a detailed overview of our academic findings: ${sanitizeForSpeech(reportSnippet)}`;
+        console.error("All summary providers failed, using clean Markdown fallback:", err.message);
+      }
+
+      if (!briefingSummary || !briefingSummary.trim()) {
+        briefingSummary = buildCleanSummaryFallback(topic, finalReport, filteredResearch);
       }
     }
 
