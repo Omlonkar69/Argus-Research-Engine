@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "d4e3fad8-4871-4089-a01a-810284156921",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "E:\\Dell Latitude Strge\\OM 2.0\\Projects\\Argus Research Assistant 2.0\\.archify\\argus-diagrams-20261225-165936\\system-architecture.candidate.json",
+  "output": "E:\\Dell Latitude Strge\\OM 2.0\\Projects\\Argus Research Assistant 2.0\\.archify\\argus-diagrams-20261225-165936\\system-architecture.html",
+  "specification": {
+    "sha256": "209c803d6de9ff2c61eb71497ff58f3f41aead8c26061e24e0271cfb70434387",
+    "bytes": 13198
+  },
+  "artifact": {
+    "sha256": "06ca19023b4f9ccf0c80b91c1c3dcde3acf354fc0fa211b282778d8dbd33c70a",
+    "bytes": 1270486
+  }
+}

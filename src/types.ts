@@ -5,16 +5,19 @@ export interface ReportMetadata {
   filteredResearch?: { title: string; url: string }[];
   removedSources?: { title: string; url: string; reason: string }[];
   hasAudio?: boolean;
+  audioUrl?: string | null;
+  audioPath?: string | null;
   briefingSummary?: string;
   speechText?: string;
   markdownContent?: string;
-  
+
   // PDF Analyst fields
   type?: "pdf_analysis";
   fileName?: string;
   projectTag?: string;
   year?: string;
   analysis?: string;
+  pdfPath?: string | null;
 }
 
 export interface ResearchStreamEvent {

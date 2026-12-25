@@ -16,6 +16,7 @@ import {
   Bot
 } from "lucide-react";
 import { ReportMetadata } from "../types";
+import { getAccessToken } from "../lib/supabase";
 
 interface PdfAnalystProps {
   activeAnalysis: ReportMetadata | null;
@@ -47,10 +48,11 @@ export default function PdfAnalyst({ activeAnalysis, onAnalysisSuccess }: PdfAna
       setChatMessages([]);
       setChatError(null);
       
-      const token = localStorage.getItem("argus_auth_token");
-      fetch(`/api/pdf/chat-history/${activeAnalysis.id}`, {
-        headers: { "Authorization": `Bearer ${token}` }
-      })
+      getAccessToken().then((token) =>
+        fetch(`/api/pdf/chat-history/${activeAnalysis.id}`, {
+          headers: { Authorization: `Bearer ${token || ""}` },
+        })
+      )
         .then((res) => res.json())
         .then((data) => {
           if (data && data.messages) {
@@ -102,12 +104,12 @@ export default function PdfAnalyst({ activeAnalysis, onAnalysisSuccess }: PdfAna
       const base64Data = await convertBase64(file);
       setStatusMessage("Dispatching document to Gemini Multi-Modal Analyst...");
 
-      const token = localStorage.getItem("argus_auth_token");
+      const token = await getAccessToken();
       const res = await fetch("/api/pdf/analyze", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "Authorization": `Bearer ${token}`
+          "Authorization": `Bearer ${token || ""}`
         },
         body: JSON.stringify({
           fileName: file.name,
@@ -143,12 +145,12 @@ export default function PdfAnalyst({ activeAnalysis, onAnalysisSuccess }: PdfAna
     setChatError(null);
 
     try {
-      const token = localStorage.getItem("argus_auth_token");
+      const token = await getAccessToken();
       const res = await fetch("/api/pdf/tutor", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "Authorization": `Bearer ${token}`
+          "Authorization": `Bearer ${token || ""}`
         },
         body: JSON.stringify({
           reportId: activeAnalysis.id,

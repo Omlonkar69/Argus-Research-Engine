@@ -1,0 +1,245 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "Live Research SSE Stream & Audio Playback Sequence",
+    "locale": "en",
+    "output": ".archify/argus-diagrams-20261225-165936/research-sse-sequence.html",
+    "parentHref": "system-architecture.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/Omlonkar69/Argus-Research-Engine.git",
+      "revision": "651dcb32ad9782103b6141894630b303a73365ce"
+    }
+  },
+  "participants": [
+    {
+      "id": "ui",
+      "type": "frontend",
+      "label": "App.tsx",
+      "sublabel": "EventSource client",
+      "sources": [{ "path": "src/App.tsx", "line": 246, "end_line": 348 }]
+    },
+    {
+      "id": "server",
+      "type": "backend",
+      "label": "server.ts",
+      "sublabel": "Express SSE + audio",
+      "sources": [{ "path": "server.ts", "line": 1144, "end_line": 1208 }, { "path": "server.ts", "line": 777, "end_line": 822 }]
+    },
+    {
+      "id": "ai",
+      "type": "external",
+      "label": "AI Providers",
+      "sublabel": "Gemini, Groq, OpenRouter",
+      "sources": [{ "path": "server.ts", "line": 205, "end_line": 253 }, { "path": "server.ts", "line": 256, "end_line": 382 }]
+    },
+    {
+      "id": "fs",
+      "type": "database",
+      "label": "saved_reports/",
+      "sublabel": "Per-user local files",
+      "sources": [{ "path": "server.ts", "line": 1685, "end_line": 1721 }]
+    },
+    {
+      "id": "viewer",
+      "type": "frontend",
+      "label": "ReportViewer",
+      "sublabel": "Markdown + WAV player",
+      "sources": [{ "path": "src/components/ReportViewer.tsx", "line": 216, "end_line": 295 }]
+    }
+  ],
+  "segments": [
+    { "from": 162, "to": 292, "label": "Connect & Guard" },
+    { "from": 300, "to": 556, "label": "Research, Audit & Synthesize" },
+    { "from": 564, "to": 698, "label": "Persist & Complete" },
+    { "from": 706, "to": 836, "label": "Audio Playback" }
+  ],
+  "messages": [
+    {
+      "id": "sse_open",
+      "from": "ui",
+      "to": "server",
+      "y": 186,
+      "label": "GET /api/research/stream?topic&token",
+      "variant": "emphasis",
+      "note": "authenticateUser JWT + rush gate (>=3 users/hr)",
+      "citations": [{ "path": "src/App.tsx", "line": 263 }, { "path": "server.ts", "line": 1144, "end_line": 1171 }]
+    },
+    {
+      "id": "sse_init",
+      "from": "server",
+      "to": "ui",
+      "y": 244,
+      "label": "event: log / state (or error + close)",
+      "variant": "dashed",
+      "note": "Headers: text/event-stream; over-limit closes here",
+      "citations": [{ "path": "server.ts", "line": 1175, "end_line": 1207 }]
+    },
+    {
+      "id": "search_call",
+      "from": "server",
+      "to": "ai",
+      "y": 324,
+      "label": "gemini-3.5-flash + googleSearch",
+      "variant": "emphasis",
+      "citations": [{ "path": "server.ts", "line": 1224, "end_line": 1230 }]
+    },
+    {
+      "id": "search_ret",
+      "from": "ai",
+      "to": "server",
+      "y": 356,
+      "label": "groundingChunks (or fallback JSON)",
+      "variant": "return",
+      "citations": [{ "path": "server.ts", "line": 1231, "end_line": 1266 }]
+    },
+    {
+      "id": "emit_raw",
+      "from": "server",
+      "to": "ui",
+      "y": 388,
+      "label": "event: raw_research",
+      "variant": "dashed",
+      "citations": [{ "path": "server.ts", "line": 1384 }, { "path": "src/App.tsx", "line": 293 }]
+    },
+    {
+      "id": "audit_call",
+      "from": "server",
+      "to": "ai",
+      "y": 420,
+      "label": "Critic audit (limitConcurrency 5)",
+      "variant": "default",
+      "citations": [{ "path": "server.ts", "line": 1388, "end_line": 1393 }]
+    },
+    {
+      "id": "audit_ret",
+      "from": "ai",
+      "to": "server",
+      "y": 452,
+      "label": "{ isValid, reason } JSON",
+      "variant": "return",
+      "citations": [{ "path": "server.ts", "line": 935, "end_line": 941 }]
+    },
+    {
+      "id": "emit_critic",
+      "from": "server",
+      "to": "ui",
+      "y": 484,
+      "label": "event: critic_review",
+      "variant": "dashed",
+      "citations": [{ "path": "server.ts", "line": 1439 }, { "path": "src/App.tsx", "line": 302 }]
+    },
+    {
+      "id": "synth_call",
+      "from": "server",
+      "to": "ai",
+      "y": 514,
+      "label": "Writer, Summary & TTS (Kore)",
+      "variant": "emphasis",
+      "citations": [{ "path": "server.ts", "line": 1476, "end_line": 1672 }]
+    },
+    {
+      "id": "synth_ret",
+      "from": "ai",
+      "to": "server",
+      "y": 544,
+      "label": "Markdown, brief & PCM audio",
+      "variant": "return",
+      "citations": [{ "path": "server.ts", "line": 1674, "end_line": 1678 }]
+    },
+    {
+      "id": "fs_write",
+      "from": "server",
+      "to": "fs",
+      "y": 588,
+      "label": "Write .json, .md, _summary.md, .mp3",
+      "variant": "emphasis",
+      "note": "PCM wrapped in 44-byte RIFF/WAV header at 24 kHz",
+      "citations": [{ "path": "server.ts", "line": 1692, "end_line": 1721 }]
+    },
+    {
+      "id": "fs_ack",
+      "from": "fs",
+      "to": "server",
+      "y": 644,
+      "label": "Saved under saved_reports/<uid>",
+      "variant": "return",
+      "citations": [{ "path": "server.ts", "line": 1686, "end_line": 1690 }]
+    },
+    {
+      "id": "sse_done",
+      "from": "server",
+      "to": "ui",
+      "y": 680,
+      "label": "event: complete (ReportMetadata)",
+      "variant": "return",
+      "citations": [{ "path": "server.ts", "line": 1723, "end_line": 1733 }, { "path": "src/App.tsx", "line": 316, "end_line": 327 }]
+    },
+    {
+      "id": "audio_get",
+      "from": "viewer",
+      "to": "server",
+      "y": 730,
+      "label": "GET /api/reports/:id/audio?token",
+      "variant": "emphasis",
+      "citations": [{ "path": "src/components/ReportViewer.tsx", "line": 219, "end_line": 220 }]
+    },
+    {
+      "id": "audio_read",
+      "from": "server",
+      "to": "fs",
+      "y": 762,
+      "label": "Read <id>.mp3 buffer",
+      "variant": "default",
+      "citations": [{ "path": "server.ts", "line": 780, "end_line": 785 }]
+    },
+    {
+      "id": "audio_bytes",
+      "from": "fs",
+      "to": "server",
+      "y": 794,
+      "label": "RIFF/WAV or raw PCM bytes",
+      "variant": "return",
+      "citations": [{ "path": "server.ts", "line": 788, "end_line": 797 }]
+    },
+    {
+      "id": "audio_resp",
+      "from": "server",
+      "to": "viewer",
+      "y": 824,
+      "label": "206 / 200 audio/wav stream",
+      "variant": "return",
+      "citations": [{ "path": "server.ts", "line": 807, "end_line": 821 }]
+    }
+  ],
+  "activations": [
+    { "participant": "ui", "from": 182, "to": 686, "type": "frontend" },
+    { "participant": "server", "from": 184, "to": 686, "type": "backend" },
+    { "participant": "ai", "from": 320, "to": 360, "type": "external" },
+    { "participant": "ai", "from": 416, "to": 456, "type": "external" },
+    { "participant": "ai", "from": 510, "to": 548, "type": "external" },
+    { "participant": "fs", "from": 584, "to": 648, "type": "database" },
+    { "participant": "viewer", "from": 726, "to": 828, "type": "frontend" },
+    { "participant": "server", "from": 726, "to": 828, "type": "backend" },
+    { "participant": "fs", "from": 758, "to": 798, "type": "database" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "SSE auth & live telemetry",
+      "items": [
+        "Browser EventSource cannot send Authorization headers, so App.tsx appends ?token= to the query string.",
+        "Researcher and Critic retry up to 4 cycles if filteredResearch.length < 10 before Writer starts."
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Audio fallback path",
+      "items": [
+        "GET /api/reports/:id/audio dynamically adds a 44-byte WAV header if an existing file lacks RIFF magic bytes.",
+        "If hasAudio is false or HTML5 Audio errors, ReportViewer falls back to browser window.speechSynthesis."
+      ]
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "2533c77a-2347-4906-ae04-07edfe9474ea",
+  "status": "current",
+  "command": "deliver",
+  "type": "sequence",
+  "input": "E:\\Dell Latitude Strge\\OM 2.0\\Projects\\Argus Research Assistant 2.0\\.archify\\argus-diagrams-20261225-165936\\research-sse-sequence.candidate.json",
+  "output": "E:\\Dell Latitude Strge\\OM 2.0\\Projects\\Argus Research Assistant 2.0\\.archify\\argus-diagrams-20261225-165936\\research-sse-sequence.html",
+  "specification": {
+    "sha256": "5abb9d0d7a64bc3357f0818a3976cc43ba1cb475f18b1e4572691f809fc22023",
+    "bytes": 7911
+  },
+  "artifact": {
+    "sha256": "3a3159aa07b5c0f4943e49df3164c86c2beb7ed9db6ff486e942b2a11b1b98c4",
+    "bytes": 1220324
+  }
+}

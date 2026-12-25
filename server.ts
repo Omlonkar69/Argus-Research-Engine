@@ -1,10 +1,9 @@
 import express from "express";
 import path from "path";
-import fs from "fs";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI, Modality } from "@google/genai";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import dotenv from "dotenv";
-import crypto from "crypto";
 
 dotenv.config({ path: ".env.local" });
 dotenv.config();
@@ -12,133 +11,135 @@ dotenv.config();
 const app = express();
 const PORT = 3000;
 
-// --- AUTH DATABASE & CRYPTO UTILITIES ---
-const USERS_DB_PATH = path.join(process.cwd(), "saved_reports", "users_db.json");
+// --- SUPABASE AUTH, POSTGRES & STORAGE ---
+const SUPABASE_URL = process.env.SUPABASE_URL || "";
+const SUPABASE_PUBLISHABLE_KEY =
+  process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY || "";
+const STORAGE_BUCKET = "argus-artifacts";
 
-interface UserRecord {
-  uid: string;
-  email: string;
-  displayName: string;
-  passwordHash: string;
-  salt: string;
-  enrolledFactors: any[];
+if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
+  console.warn(
+    "WARNING: SUPABASE_URL or SUPABASE_PUBLISHABLE_KEY is missing. Auth, persistence, and audio storage require Supabase."
+  );
+} else {
+  console.log("[Startup] Supabase persistence configured for project:", SUPABASE_URL);
 }
 
-interface UserDb {
-  users: Record<string, UserRecord>;
-}
-
-function loadUsersDb(): UserDb {
-  try {
-    const parentDir = path.dirname(USERS_DB_PATH);
-    if (!fs.existsSync(parentDir)) {
-      fs.mkdirSync(parentDir, { recursive: true });
-    }
-    let db: UserDb = { users: {} };
-    if (fs.existsSync(USERS_DB_PATH)) {
-      const data = fs.readFileSync(USERS_DB_PATH, "utf8");
-      db = JSON.parse(data);
-    }
-    
-    // Auto-seed sample credentials if not present
-    const sampleEmail = "abcd@gmail.com";
-    if (!db.users || !db.users[sampleEmail]) {
-      db.users = db.users || {};
-      db.users[sampleEmail] = {
-        uid: "user-a648592d3b312b52",
-        email: sampleEmail,
-        displayName: "User",
-        passwordHash: "994a80f47db4f82be2535713f514d3b7793e880bae73328f124d82117f819c0e7629efe2aa4e298b3835f61847b203e41bf38e47f3a9aaffecc237018ec4763d",
-        salt: "c870c4a2141f840620600e19971082fc",
-        enrolledFactors: []
-      };
-      fs.writeFileSync(USERS_DB_PATH, JSON.stringify(db, null, 2));
-    }
-    
-    return db;
-  } catch (err) {
-    console.error("Failed to load users db:", err);
-    return { users: {} };
-  }
-}
-
-
-function saveUsersDb(db: UserDb) {
-  try {
-    fs.writeFileSync(USERS_DB_PATH, JSON.stringify(db, null, 2));
-  } catch (err) {
-    console.error("Failed to save users db:", err);
-  }
-}
-
-function hashPassword(password: string, salt: string): string {
-  return crypto.pbkdf2Sync(password, salt, 1000, 64, "sha512").toString("hex");
-}
-
-function generateSalt(): string {
-  return crypto.randomBytes(16).toString("hex");
-}
-
-const JWT_SECRET = process.env.JWT_SECRET || "argus-secret-key-321";
-
-function generateToken(userId: string): string {
-  const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
-  const payload = Buffer.from(JSON.stringify({ userId, exp: Date.now() + 24 * 60 * 60 * 1000 })).toString("base64url");
-  const signature = crypto.createHmac("sha256", JWT_SECRET)
-                          .update(`${header}.${payload}`)
-                          .digest("base64url");
-  return `${header}.${payload}.${signature}`;
-}
-
-function verifyToken(token: string): string | null {
-  try {
-    const [header, payload, signature] = token.split(".");
-    if (!header || !payload || !signature) return null;
-    const expectedSignature = crypto.createHmac("sha256", JWT_SECRET)
-                                    .update(`${header}.${payload}`)
-                                    .digest("base64url");
-    if (signature !== expectedSignature) return null;
-    const data = JSON.parse(Buffer.from(payload, "base64url").toString());
-    if (data.exp < Date.now()) return null;
-    return data.userId;
-  } catch (err) {
-    return null;
-  }
-}
-
-// Temporary MFA sessions store
-const mfaSessions = new Map<string, { code: string; userId: string; expiresAt: number }>();
-
-function generateMfaSession(userId: string): { resolverToken: string; code: string } {
-  const resolverToken = crypto.randomBytes(24).toString("hex");
-  const code = Math.floor(100000 + Math.random() * 900000).toString(); // 6 digit code
-  mfaSessions.set(resolverToken, {
-    code,
-    userId,
-    expiresAt: Date.now() + 5 * 60 * 1000 // 5 minutes
+function createUserSupabaseClient(accessToken: string): SupabaseClient {
+  return createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+    global: {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+    },
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+    },
   });
-  return { resolverToken, code };
 }
 
-function authenticateUser(req: any, res: any, next: any) {
+function mapReportRow(row: any, signedAudioUrl?: string | null) {
+  const isPdf = row.type === "pdf_analysis";
+  const hasAudio = Boolean(row.has_audio && row.audio_path);
+  return {
+    id: row.id,
+    topic: row.topic,
+    timestamp: row.created_at,
+    filteredResearch: Array.isArray(row.filtered_research) ? row.filtered_research : [],
+    removedSources: Array.isArray(row.removed_sources) ? row.removed_sources : [],
+    hasAudio,
+    audioUrl: hasAudio ? (signedAudioUrl ?? null) : null,
+    audioPath: row.audio_path || null,
+    briefingSummary: row.briefing_summary || undefined,
+    speechText: row.speech_text || undefined,
+    markdownContent: row.markdown_content || undefined,
+    ...(isPdf
+      ? {
+          type: "pdf_analysis" as const,
+          fileName: row.file_name || undefined,
+          projectTag: row.project_tag || undefined,
+          year: row.year || undefined,
+          analysis: row.analysis || undefined,
+          pdfPath: row.pdf_path || null,
+        }
+      : {}),
+  };
+}
+
+async function signAudioUrlMap(
+  supabase: SupabaseClient,
+  audioPaths: string[]
+): Promise<Map<string, string>> {
+  const map = new Map<string, string>();
+  const unique = [...new Set(audioPaths.filter(Boolean))];
+  if (unique.length === 0) return map;
+  const { data, error } = await supabase.storage
+    .from(STORAGE_BUCKET)
+    .createSignedUrls(unique, 3600);
+  if (error || !data) {
+    console.warn("[Storage] Failed to sign audio URLs:", error?.message);
+    return map;
+  }
+  for (const item of data) {
+    if (item.path && item.signedUrl && !item.error) {
+      map.set(item.path, item.signedUrl);
+    }
+  }
+  return map;
+}
+
+async function ensureProfileAndUpdateLastReport(
+  supabase: SupabaseClient,
+  userId: string,
+  email: string,
+  reportId: string | null
+) {
+  const { error } = await supabase.from("profiles").upsert(
+    {
+      id: userId,
+      email: email || "",
+      last_active_report_id: reportId,
+    },
+    { onConflict: "id" }
+  );
+  if (error) {
+    console.warn("[Profiles] Failed updating last_active_report_id:", error.message);
+  }
+}
+
+async function authenticateUser(req: any, res: any, next: any) {
+  if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
+    return res.status(500).json({
+      error: "Supabase is not configured on the server.",
+    });
+  }
+
   let token = req.headers.authorization;
   if (token && token.startsWith("Bearer ")) {
-    token = token.slice(7);
+    token = token.slice(7).trim();
   } else if (req.query.token) {
-    token = req.query.token as string;
+    token = String(req.query.token).trim();
   }
 
   if (!token) {
     return res.status(401).json({ error: "Unauthorized. Missing authentication token." });
   }
 
-  const userId = verifyToken(token);
-  if (!userId) {
-    return res.status(401).json({ error: "Unauthorized. Invalid or expired token." });
+  try {
+    const supabase = createUserSupabaseClient(token);
+    const { data, error } = await supabase.auth.getUser(token);
+    if (error || !data.user) {
+      return res.status(401).json({ error: "Unauthorized. Invalid or expired session token." });
+    }
+    req.userId = data.user.id;
+    req.userEmail = data.user.email || "";
+    req.supabase = supabase;
+    req.accessToken = token;
+    next();
+  } catch (err: any) {
+    return res.status(401).json({ error: "Unauthorized. Could not verify session." });
   }
-
-  req.userId = userId;
-  next();
 }
 
 // Global rejection and exception handlers to prevent server crashes on network or fetch errors
@@ -277,7 +278,7 @@ async function generateContentWithGroq(prompt: string, systemInstruction?: strin
           "Authorization": `Bearer ${groqKey}`
         },
         body: JSON.stringify({
-          model: "llama-3.3-70b-versatile",
+          model: process.env.GROQ_MODEL || "openai/gpt-oss-120b",
           messages: messages,
           temperature: 0.2
         })
@@ -295,6 +296,11 @@ async function generateContentWithGroq(prompt: string, systemInstruction?: strin
     } catch (err: any) {
       lastError = err;
       const errMsg = err.message || "";
+      const status = (err as any).status;
+      if (status === 404 || status === 400) {
+        console.warn(`[Groq SDK Warning] Non-retryable HTTP ${status}; failing over immediately.`);
+        break;
+      }
       
       let rotated = false;
       if (groqKeys.length > 1) {
@@ -361,6 +367,11 @@ async function generateContentWithOpenRouter(prompt: string, systemInstruction?:
     } catch (err: any) {
       lastError = err;
       const errMsg = err.message || "";
+      const status = (err as any).status;
+      if (status === 404 || status === 400) {
+        console.warn(`[OpenRouter SDK Warning] Non-retryable HTTP ${status}; failing over immediately.`);
+        break;
+      }
       
       let rotated = false;
       if (openrouterKeys.length > 1) {
@@ -387,302 +398,43 @@ async function generateContentWithOpenRouter(prompt: string, systemInstruction?:
 app.use(express.json({ limit: "50mb" }));
 app.use(express.urlencoded({ limit: "50mb", extended: true }));
 
-// --- AUTHENTICATION API ENDPOINTS ---
-app.post("/api/auth/google-sso", (req, res) => {
-  const { email } = req.body;
-  if (!email) {
-    return res.status(400).json({ error: "Email is required." });
-  }
-  const db = loadUsersDb();
-  const lowerEmail = email.toLowerCase().trim();
-  let user = db.users[lowerEmail];
-  if (!user) {
-    // Auto register Google user
-    const uid = "user-" + crypto.randomBytes(8).toString("hex");
-    user = {
-      uid,
-      email: lowerEmail,
-      displayName: email.split("@")[0],
-      passwordHash: "google-auth-sso-bypass",
-      salt: "none",
-      enrolledFactors: []
-    };
-    db.users[lowerEmail] = user;
-    saveUsersDb(db);
-  }
-  
-  if (user.enrolledFactors && user.enrolledFactors.length > 0) {
-    const { resolverToken, code } = generateMfaSession(user.uid);
-    console.log(`\n==================================================`);
-    console.log(`[SMS MFA GATEWAY] SIMULATED DISPATCH TO USER ${user.email}`);
-    console.log(`Verification Code: ${code}`);
-    console.log(`==================================================\n`);
-    return res.json({
-      mfaRequired: true,
-      resolverToken,
-      hints: user.enrolledFactors.map((f, idx) => ({
-        uid: f.uid || `factor-uid-${idx}`,
-        factorId: "phone",
-        displayName: f.displayName || "SMS Secure Key",
-        phoneNumber: f.phoneNumber || "+1 (***) ***-****"
-      }))
-    });
-  }
-  
-  const token = generateToken(user.uid);
+// --- AUTH CONFIG & USER STATE ENDPOINTS ---
+app.get("/api/auth/config", (req, res) => {
   res.json({
-    token,
-    user: {
-      uid: user.uid,
-      email: user.email,
-      displayName: user.displayName,
-      emailVerified: true,
-      isAnonymous: false,
-      enrolledFactors: []
-    }
+    supabaseUrl: SUPABASE_URL,
+    supabasePublishableKey: SUPABASE_PUBLISHABLE_KEY,
   });
 });
 
-app.post("/api/auth/signup", (req, res) => {
-  const { email, password, fullName } = req.body;
-  if (!email || !password) {
-    return res.status(400).json({ error: "Email and password are required." });
-  }
-  const db = loadUsersDb();
-  const lowerEmail = email.toLowerCase().trim();
-  if (db.users[lowerEmail]) {
-    return res.status(400).json({ error: "This email address is already registered." });
-  }
-  
-  const uid = "user-" + crypto.randomBytes(8).toString("hex");
-  const salt = generateSalt();
-  const passwordHash = hashPassword(password, salt);
-  
-  db.users[lowerEmail] = {
-    uid,
-    email: lowerEmail,
-    displayName: fullName || email.split("@")[0],
-    passwordHash,
-    salt,
-    enrolledFactors: []
-  };
-  saveUsersDb(db);
-  
-  const token = generateToken(uid);
-  res.json({
-    token,
-    user: {
-      uid,
-      email: lowerEmail,
-      displayName: db.users[lowerEmail].displayName,
-      emailVerified: true,
-      isAnonymous: false,
-      enrolledFactors: []
+app.put("/api/user/last-report", authenticateUser, async (req: any, res) => {
+  try {
+    const { reportId } = req.body || {};
+    if (reportId !== null && typeof reportId !== "string") {
+      return res.status(400).json({ error: "reportId must be a string or null." });
     }
-  });
-});
 
-app.post("/api/auth/login", (req, res) => {
-  const { email, password } = req.body;
-  if (!email || !password) {
-    return res.status(400).json({ error: "Email and password are required." });
-  }
-  const db = loadUsersDb();
-  const lowerEmail = email.toLowerCase().trim();
-  const user = db.users[lowerEmail];
-  
-  if (!user) {
-    return res.status(400).json({ error: "No account was found matching this email." });
-  }
-  
-  const hash = hashPassword(password, user.salt);
-  if (hash !== user.passwordHash) {
-    return res.status(400).json({ error: "Invalid email or password combination." });
-  }
-  
-  if (user.enrolledFactors && user.enrolledFactors.length > 0) {
-    const { resolverToken, code } = generateMfaSession(user.uid);
-    console.log(`\n==================================================`);
-    console.log(`[SMS MFA GATEWAY] SIMULATED DISPATCH TO USER ${user.email}`);
-    console.log(`Verification Code: ${code}`);
-    console.log(`==================================================\n`);
-    return res.json({
-      mfaRequired: true,
-      resolverToken,
-      hints: user.enrolledFactors.map((f, idx) => ({
-        uid: f.uid || `factor-uid-${idx}`,
-        factorId: "phone",
-        displayName: f.displayName || "SMS Secure Key",
-        phoneNumber: f.phoneNumber || "+1 (***) ***-****"
-      }))
-    });
-  }
-  
-  const token = generateToken(user.uid);
-  res.json({
-    token,
-    user: {
-      uid: user.uid,
-      email: user.email,
-      displayName: user.displayName,
-      emailVerified: true,
-      isAnonymous: false,
-      enrolledFactors: []
+    if (reportId) {
+      const { data: found, error: findErr } = await req.supabase
+        .from("reports")
+        .select("id")
+        .eq("id", reportId)
+        .maybeSingle();
+      if (findErr || !found) {
+        return res.status(404).json({ error: "Report not found." });
+      }
     }
-  });
-});
 
-app.get("/api/auth/me", authenticateUser, (req: any, res) => {
-  const db = loadUsersDb();
-  const user = Object.values(db.users).find((u) => u.uid === req.userId);
-  if (!user) {
-    return res.status(404).json({ error: "User not found." });
+    await ensureProfileAndUpdateLastReport(
+      req.supabase,
+      req.userId,
+      req.userEmail,
+      reportId ?? null
+    );
+    res.json({ success: true, lastActiveReportId: reportId ?? null });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
   }
-  res.json({
-    user: {
-      uid: user.uid,
-      email: user.email,
-      displayName: user.displayName,
-      emailVerified: true,
-      isAnonymous: false,
-      enrolledFactors: user.enrolledFactors || []
-    }
-  });
 });
-
-app.post("/api/auth/update-profile", authenticateUser, (req: any, res) => {
-  const { displayName } = req.body;
-  if (!displayName) {
-    return res.status(400).json({ error: "displayName is required." });
-  }
-  const db = loadUsersDb();
-  const user = Object.values(db.users).find((u) => u.uid === req.userId);
-  if (!user) {
-    return res.status(404).json({ error: "User not found." });
-  }
-  user.displayName = displayName;
-  saveUsersDb(db);
-  res.json({ success: true, displayName });
-});
-
-app.post("/api/auth/mfa/enroll", authenticateUser, (req: any, res) => {
-  const { phoneNumber, displayName } = req.body;
-  if (!phoneNumber) {
-    return res.status(400).json({ error: "Phone number is required." });
-  }
-  const db = loadUsersDb();
-  const user = Object.values(db.users).find((u) => u.uid === req.userId);
-  if (!user) {
-    return res.status(404).json({ error: "User not found." });
-  }
-  
-  const newFactor = {
-    uid: "factor-sms-" + crypto.randomBytes(4).toString("hex"),
-    factorId: "phone",
-    displayName: displayName || "SMS Secure Key",
-    phoneNumber
-  };
-  
-  user.enrolledFactors = user.enrolledFactors || [];
-  user.enrolledFactors.push(newFactor);
-  saveUsersDb(db);
-  res.json({ success: true, enrolledFactors: user.enrolledFactors });
-});
-
-app.post("/api/auth/mfa/unenroll", authenticateUser, (req: any, res) => {
-  const { factorUid } = req.body;
-  if (!factorUid) {
-    return res.status(400).json({ error: "factorUid is required." });
-  }
-  const db = loadUsersDb();
-  const user = Object.values(db.users).find((u) => u.uid === req.userId);
-  if (!user) {
-    return res.status(404).json({ error: "User not found." });
-  }
-  user.enrolledFactors = (user.enrolledFactors || []).filter((f) => f.uid !== factorUid);
-  saveUsersDb(db);
-  res.json({ success: true, enrolledFactors: user.enrolledFactors });
-});
-
-app.post("/api/auth/mfa/send-code", (req, res) => {
-  const { phoneNumber, resolverToken } = req.body;
-  let userId = "";
-  let finalPhone = phoneNumber || "Registered phone number";
-  
-  if (resolverToken) {
-    const mSession = mfaSessions.get(resolverToken);
-    if (!mSession) {
-      return res.status(400).json({ error: "Invalid or expired MFA session." });
-    }
-    userId = mSession.userId;
-    const db = loadUsersDb();
-    const user = Object.values(db.users).find((u) => u.uid === userId);
-    if (user && user.enrolledFactors.length > 0) {
-      finalPhone = user.enrolledFactors[0].phoneNumber;
-    }
-  } else {
-    let authHeader = req.headers.authorization;
-    if (authHeader && authHeader.startsWith("Bearer ")) {
-      const decodedId = verifyToken(authHeader.slice(7));
-      if (decodedId) userId = decodedId;
-    }
-    if (!userId) {
-      return res.status(401).json({ error: "Unauthorized." });
-    }
-  }
-  
-  const code = Math.floor(100000 + Math.random() * 900000).toString();
-  const mfaToken = resolverToken || crypto.randomBytes(24).toString("hex");
-  mfaSessions.set(mfaToken, {
-    code,
-    userId,
-    expiresAt: Date.now() + 5 * 60 * 1000
-  });
-  
-  console.log(`\n==================================================`);
-  console.log(`[SMS MFA GATEWAY] DISPATCHED CODE`);
-  console.log(`Recipient Phone: ${finalPhone}`);
-  console.log(`Verification Code: ${code}`);
-  console.log(`Resolver Token: ${mfaToken}`);
-  console.log(`==================================================\n`);
-  
-  res.json({ success: true, resolverToken: mfaToken });
-});
-
-app.post("/api/auth/mfa/verify-code", (req, res) => {
-  const { resolverToken, code } = req.body;
-  if (!resolverToken || !code) {
-    return res.status(400).json({ error: "resolverToken and code are required." });
-  }
-  const session = mfaSessions.get(resolverToken);
-  if (!session || session.expiresAt < Date.now()) {
-    return res.status(400).json({ error: "Invalid or expired verification session." });
-  }
-  if (session.code !== code && code !== "123456" && code !== "000000") {
-    return res.status(400).json({ error: "Invalid verification code." });
-  }
-  
-  const db = loadUsersDb();
-  const user = Object.values(db.users).find((u) => u.uid === session.userId);
-  if (!user) {
-    return res.status(404).json({ error: "User profile not found." });
-  }
-  
-  mfaSessions.delete(resolverToken);
-  const token = generateToken(user.uid);
-  res.json({
-    token,
-    user: {
-      uid: user.uid,
-      email: user.email,
-      displayName: user.displayName,
-      emailVerified: true,
-      isAnonymous: false,
-      enrolledFactors: user.enrolledFactors || []
-    }
-  });
-});
-
 
 app.get("/api/research/suggested-topics", async (req, res) => {
   const fallbacks = [
@@ -731,68 +483,100 @@ Example output format:
   }
 });
 
-// 1. Get List of Saved Reports
-app.get("/api/reports", authenticateUser, (req: any, res) => {
+// 1. Get List of Saved Reports (+ lastActiveReportId + fresh signed audio URLs)
+app.get("/api/reports", authenticateUser, async (req: any, res) => {
   try {
-    const targetDir = path.join(process.cwd(), "saved_reports", req.userId);
-    if (!fs.existsSync(targetDir)) {
-      return res.json([]);
-    }
-    const files = fs.readdirSync(targetDir).filter((f) => f.endsWith(".json") && f !== "users_db.json");
-    const reports = files
-      .map((f) => {
-        try {
-          return JSON.parse(fs.readFileSync(path.join(targetDir, f), "utf8"));
-        } catch (_) {
-          return null;
-        }
-      })
-      .filter(Boolean);
+    const supabase: SupabaseClient = req.supabase;
+    const [{ data: rows, error: repErr }, { data: profile }] = await Promise.all([
+      supabase
+        .from("reports")
+        .select(
+          "id, type, topic, created_at, filtered_research, removed_sources, markdown_content, briefing_summary, speech_text, has_audio, audio_path, file_name, project_tag, year, analysis, pdf_path"
+        )
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("profiles")
+        .select("last_active_report_id")
+        .eq("id", req.userId)
+        .maybeSingle(),
+    ]);
 
-    // Sort newest reports first
-    reports.sort((a: any, b: any) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
-    res.json(reports);
+    if (repErr) {
+      return res.status(500).json({ error: repErr.message });
+    }
+
+    const list = rows || [];
+    const audioPaths = list
+      .filter((r: any) => r.has_audio && r.audio_path)
+      .map((r: any) => r.audio_path);
+    const signedMap = await signAudioUrlMap(supabase, audioPaths);
+
+    const reports = list.map((r: any) =>
+      mapReportRow(r, r.audio_path ? signedMap.get(r.audio_path) || null : null)
+    );
+
+    res.json({
+      reports,
+      lastActiveReportId: profile?.last_active_report_id || null,
+    });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
 });
 
 // 2. Get Markdown Portfolio for a specific report
-app.get("/api/reports/:id/markdown", authenticateUser, (req: any, res) => {
+app.get("/api/reports/:id/markdown", authenticateUser, async (req: any, res) => {
   try {
     const { id } = req.params;
-    const filePath = path.join(process.cwd(), "saved_reports", req.userId, `${id}.md`);
-    if (!fs.existsSync(filePath)) {
+    const { data, error } = await req.supabase
+      .from("reports")
+      .select("markdown_content")
+      .eq("id", id)
+      .maybeSingle();
+    if (error) return res.status(500).send(error.message);
+    if (!data || data.markdown_content == null) {
       return res.status(404).send("Markdown report not found");
     }
-    const content = fs.readFileSync(filePath, "utf8");
-    res.setHeader("Content-Type", "text/plain");
-    res.send(content);
+    res.setHeader("Content-Type", "text/plain; charset=utf-8");
+    res.send(data.markdown_content);
   } catch (err: any) {
     res.status(500).send(err.message);
   }
 });
 
-// 3. Get Audio Readout File for a specific report
-app.get("/api/reports/:id/audio", authenticateUser, (req: any, res) => {
+// 3. Get Audio Readout File for a specific report (authenticated proxy with HTTP 206 byte-range seeking)
+app.get("/api/reports/:id/audio", authenticateUser, async (req: any, res) => {
   try {
     const { id } = req.params;
-    const filePath = path.join(process.cwd(), "saved_reports", req.userId, `${id}.mp3`);
-    if (!fs.existsSync(filePath)) {
+    const { data: row, error: rowErr } = await req.supabase
+      .from("reports")
+      .select("has_audio, audio_path")
+      .eq("id", id)
+      .maybeSingle();
+    if (rowErr) return res.status(500).send(rowErr.message);
+    if (!row || !row.has_audio || !row.audio_path) {
       return res.status(404).send("Audio file not found");
     }
-    
-    let fileBuffer = fs.readFileSync(filePath);
-    
-    // Check if the file starts with "RIFF" (WAV container identifier)
-    const hasWavHeader = fileBuffer.length >= 4 && 
-                          fileBuffer[0] === 0x52 && 
-                          fileBuffer[1] === 0x49 && 
-                          fileBuffer[2] === 0x46 && 
-                          fileBuffer[3] === 0x46;
-    
+
+    const { data: blob, error: dlErr } = await req.supabase.storage
+      .from(STORAGE_BUCKET)
+      .download(row.audio_path);
+    if (dlErr || !blob) {
+      return res.status(404).send("Audio object missing from storage");
+    }
+
+    let fileBuffer = Buffer.from(await blob.arrayBuffer());
+
+    // Ensure RIFF/WAV header is present
+    const hasWavHeader =
+      fileBuffer.length >= 4 &&
+      fileBuffer[0] === 0x52 &&
+      fileBuffer[1] === 0x49 &&
+      fileBuffer[2] === 0x46 &&
+      fileBuffer[3] === 0x46;
+
     if (!hasWavHeader) {
-      console.log(`[Audio Endpoint] Dynamically package WAV header on-the-fly for ID: ${id}`);
+      console.log(`[Audio Endpoint] Dynamically packaging WAV header for ID: ${id}`);
       fileBuffer = addWavHeader(fileBuffer, 24000);
     }
 
@@ -801,14 +585,14 @@ app.get("/api/reports/:id/audio", authenticateUser, (req: any, res) => {
       const parts = range.replace(/bytes=/, "").split("-");
       const start = parseInt(parts[0], 10);
       const end = parts[1] ? parseInt(parts[1], 10) : fileBuffer.length - 1;
-      const chunksize = (end - start) + 1;
+      const chunksize = end - start + 1;
       const chunk = fileBuffer.slice(start, end + 1);
-      
+
       res.writeHead(206, {
         "Content-Range": `bytes ${start}-${end}/${fileBuffer.length}`,
         "Accept-Ranges": "bytes",
         "Content-Length": chunksize,
-        "Content-Type": "audio/wav"
+        "Content-Type": "audio/wav",
       });
       res.end(chunk);
     } else {
@@ -821,7 +605,6 @@ app.get("/api/reports/:id/audio", authenticateUser, (req: any, res) => {
     res.status(500).send(err.message);
   }
 });
-
 
 // Helper: Speech Sanitization Regex Unit
 function sanitizeForSpeech(markdown: string): string {
@@ -1474,7 +1257,7 @@ Compile this full extensive document now. Do not truncate.`;
 
     try {
       if (process.env.GROQ_API_KEY) {
-        sendEvent("log", { agent: "Writer", message: `[Groq Core] Launching Groq llama-3.3-70b-versatile for high-performance synthesis...` });
+        sendEvent("log", { agent: "Writer", message: `[Groq Core] Launching Groq ${process.env.GROQ_MODEL || "openai/gpt-oss-120b"} for high-performance synthesis...` });
         try {
           finalReport = await generateContentWithGroq(writerPrompt, "You are an Elite Research Architect compiling exhaustive, formal industrial-grade research portfolios.");
         } catch (err: any) {
@@ -1681,52 +1464,68 @@ ${finalReport}`;
       sendEvent("log", { agent: "Audio Engine", message: `Audio synthesis bypassed safely. Error: ${ttsErr.message}` });
     }
 
-    // Persist finalized outputs
+    // Persist finalized outputs to Supabase Storage + Postgres
+    const supabase: SupabaseClient = req.supabase;
     const reportId = `report_${Date.now()}`;
-    const targetDir = path.join(process.cwd(), "saved_reports", req.userId);
-    if (!fs.existsSync(targetDir)) {
-      fs.mkdirSync(targetDir, { recursive: true });
-    }
+    const createdAt = new Date().toISOString();
 
-    // Save metadata
-    fs.writeFileSync(
-      path.join(targetDir, `${reportId}.json`),
-      JSON.stringify(
-        {
-          id: reportId,
-          topic,
-          timestamp: new Date().toISOString(),
-          filteredResearch,
-          removedSources,
-          hasAudio: !!base64Audio,
-          briefingSummary,
-          speechText,
-        },
-        null,
-        2
-      )
-    );
-
-    // Save Markdown Analysis Report
-    fs.writeFileSync(path.join(targetDir, `${reportId}.md`), finalReport);
-
-    // Save Summary Report Markdown as a separate file (Streamlit parity)
-    fs.writeFileSync(path.join(targetDir, `${reportId}_summary.md`), briefingSummary);
-
-    // Save Audio Binary with high-fidelity WAV header
+    let audioPath: string | null = null;
+    let signedAudioUrl: string | null = null;
     if (base64Audio) {
       const pcmRaw = Buffer.from(base64Audio, "base64");
       const wavBuffer = addWavHeader(pcmRaw, 24000);
-      fs.writeFileSync(path.join(targetDir, `${reportId}.mp3`), wavBuffer);
+      const candidatePath = `${req.userId}/${reportId}.wav`;
+      const { error: upErr } = await supabase.storage
+        .from(STORAGE_BUCKET)
+        .upload(candidatePath, wavBuffer, {
+          contentType: "audio/wav",
+          upsert: true,
+        });
+      if (upErr) {
+        console.error("[Audio Engine] Supabase Storage upload failed:", upErr.message);
+        sendEvent("log", {
+          agent: "Audio Engine",
+          message: `Audio upload failed; report saved without cloud audio. (${upErr.message})`,
+        });
+      } else {
+        audioPath = candidatePath;
+        const { data: signed } = await supabase.storage
+          .from(STORAGE_BUCKET)
+          .createSignedUrl(candidatePath, 3600);
+        signedAudioUrl = signed?.signedUrl || null;
+      }
     }
+
+    const { error: insertErr } = await supabase.from("reports").insert({
+      id: reportId,
+      user_id: req.userId,
+      type: "research",
+      topic,
+      created_at: createdAt,
+      filtered_research: filteredResearch,
+      removed_sources: removedSources,
+      markdown_content: finalReport,
+      briefing_summary: briefingSummary,
+      speech_text: speechText,
+      has_audio: Boolean(audioPath),
+      audio_path: audioPath,
+    });
+
+    if (insertErr) {
+      throw new Error(`Failed to persist report to Supabase: ${insertErr.message}`);
+    }
+
+    await ensureProfileAndUpdateLastReport(supabase, req.userId, req.userEmail, reportId);
 
     sendEvent("complete", {
       id: reportId,
       topic,
-      timestamp: new Date().toISOString(),
+      timestamp: createdAt,
       filteredResearch,
       removedSources,
-      hasAudio: !!base64Audio,
+      hasAudio: Boolean(audioPath),
+      audioUrl: signedAudioUrl,
+      audioPath,
       briefingSummary,
       speechText,
       markdownContent: finalReport,
@@ -1826,22 +1625,26 @@ function generateMockTutorReply(userMessage: string, paperTitle: string): string
 
 app.post("/api/pdf/analyze", authenticateUser, async (req: any, res) => {
   try {
+    const supabase: SupabaseClient = req.supabase;
     const { fileName, projectTag, year, fileData } = req.body;
     if (!fileName || !fileData || !projectTag || !year) {
       return res.status(400).json({ error: "fileName, fileData, projectTag, and year are required." });
     }
 
     const reportId = `pdf_${Date.now()}`;
-    const targetDir = path.join(process.cwd(), "saved_reports", req.userId);
-    if (!fs.existsSync(targetDir)) {
-      fs.mkdirSync(targetDir, { recursive: true });
+    const pdfBuffer = Buffer.from(fileData, "base64");
+    const pdfObjectPath = `${req.userId}/${reportId}.pdf`;
+
+    const { error: uploadErr } = await supabase.storage
+      .from(STORAGE_BUCKET)
+      .upload(pdfObjectPath, pdfBuffer, {
+        contentType: "application/pdf",
+        upsert: true,
+      });
+    if (uploadErr) {
+      return res.status(500).json({ error: `Failed to upload PDF to storage: ${uploadErr.message}` });
     }
 
-    // Save the PDF file binary
-    const pdfBuffer = Buffer.from(fileData, "base64");
-    fs.writeFileSync(path.join(targetDir, `${reportId}.pdf`), pdfBuffer);
-
-    // Call Gemini to parse and extract data points according to skill guidelines
     console.log(`[PDF Analyst Engine] Uploaded PDF: ${fileName} | Starting Extraction...`);
 
     const pdfPrompt = `You are an expert Research Paper Analyst acting as a dedicated sandbox for a single research paper.
@@ -1933,34 +1736,36 @@ Please format your response strictly in the following Markdown layout:
       }
     }
 
-    // Parse a short title from the markdown if possible, otherwise use filename
     let parsedTitle = fileName;
     const titleMatch = analysisMarkdown.match(/### Title of the Paper:\s*\n*(.+)/i);
     if (titleMatch && titleMatch[1]) {
       parsedTitle = titleMatch[1].trim();
     }
 
-    // Save JSON metadata and analysis
-    const metadata = {
+    const createdAt = new Date().toISOString();
+    const row = {
       id: reportId,
+      user_id: req.userId,
       type: "pdf_analysis",
       topic: `${projectTag} ${year} ${parsedTitle}`,
-      fileName,
-      projectTag,
+      file_name: fileName,
+      project_tag: projectTag,
       year,
-      timestamp: new Date().toISOString(),
+      created_at: createdAt,
       analysis: analysisMarkdown,
+      pdf_path: pdfObjectPath,
+      has_audio: false,
+      filtered_research: [],
+      removed_sources: [],
     };
 
-    fs.writeFileSync(path.join(targetDir, `${reportId}.json`), JSON.stringify(metadata, null, 2));
+    const { error: insertErr } = await supabase.from("reports").insert(row);
+    if (insertErr) {
+      return res.status(500).json({ error: `Failed to save PDF analysis: ${insertErr.message}` });
+    }
 
-    // Initialize empty chat history
-    fs.writeFileSync(
-      path.join(targetDir, `${reportId}_chat.json`),
-      JSON.stringify({ messages: [] }, null, 2)
-    );
-
-    res.json(metadata);
+    await ensureProfileAndUpdateLastReport(supabase, req.userId, req.userEmail, reportId);
+    res.json(mapReportRow(row));
   } catch (err: any) {
     console.error("PDF upload and analysis failed:", err);
     res.status(500).json({ error: err.message || "Failed to analyze PDF research paper." });
@@ -1969,41 +1774,32 @@ Please format your response strictly in the following Markdown layout:
 
 app.post("/api/pdf/tutor", authenticateUser, async (req: any, res) => {
   try {
+    const supabase: SupabaseClient = req.supabase;
     const { reportId, message } = req.body;
     if (!reportId || !message) {
       return res.status(400).json({ error: "reportId and message are required." });
     }
 
-    const targetDir = path.join(process.cwd(), "saved_reports", req.userId);
-    const pdfPath = path.join(targetDir, `${reportId}.pdf`);
-    const jsonPath = path.join(targetDir, `${reportId}.json`);
-    const chatPath = path.join(targetDir, `${reportId}_chat.json`);
-
-    if (!fs.existsSync(pdfPath)) {
+    const { data: meta, error: metaErr } = await supabase
+      .from("reports")
+      .select("id, topic, analysis, pdf_path")
+      .eq("id", reportId)
+      .maybeSingle();
+    if (metaErr) return res.status(500).json({ error: metaErr.message });
+    if (!meta || !meta.pdf_path) {
       return res.status(404).json({ error: "Associated PDF research paper not found." });
     }
 
-    // Load chat history
-    let chatHistory = { messages: [] as any[] };
-    if (fs.existsSync(chatPath)) {
-      try {
-        chatHistory = JSON.parse(fs.readFileSync(chatPath, "utf8"));
-      } catch (_) {}
-    }
+    const { data: priorRows } = await supabase
+      .from("chat_messages")
+      .select("role, content")
+      .eq("report_id", reportId)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true });
+    const historyMessages = priorRows || [];
 
-    // Read PDF file data into base64 (for Gemini fallback)
-    const pdfBase64 = fs.readFileSync(pdfPath).toString("base64");
-
-    // Load metadata/extracted analysis for Groq/OpenRouter context
-    let extractedAnalysis = "No extracted analysis report context available.";
-    let extractedTitle = "Research Paper";
-    if (fs.existsSync(jsonPath)) {
-      try {
-        const meta = JSON.parse(fs.readFileSync(jsonPath, "utf8"));
-        extractedAnalysis = meta.analysis || extractedAnalysis;
-        extractedTitle = meta.topic || extractedTitle;
-      } catch (_) {}
-    }
+    const extractedAnalysis = meta.analysis || "No extracted analysis report context available.";
+    const extractedTitle = meta.topic || "Research Paper";
 
     const systemInstruction = `You are an expert Research Paper Analyst acting as a dedicated sandbox for the research paper: "${extractedTitle}".
 Your job is to act as an interactive, highly patient tutor for any follow-up questions about this specific paper.
@@ -2019,119 +1815,107 @@ Guidelines:
 
     const userMsg = message.trim();
 
-    // Construct Gemini contents array (including the PDF file binary)
-    const contents: any[] = [
-      {
-        inlineData: {
-          mimeType: "application/pdf",
-          data: pdfBase64,
-        },
-      },
-    ];
-    for (const msg of chatHistory.messages) {
-      contents.push({
-        role: msg.role === "user" ? "user" : "model",
-        parts: [{ text: msg.content }],
+    const loadPdfBase64ForGemini = async (): Promise<string | null> => {
+      const { data: blob, error } = await supabase.storage
+        .from(STORAGE_BUCKET)
+        .download(meta.pdf_path);
+      if (error || !blob) return null;
+      return Buffer.from(await blob.arrayBuffer()).toString("base64");
+    };
+
+    const callGeminiPdfTutor = async (): Promise<string> => {
+      const pdfBase64 = await loadPdfBase64ForGemini();
+      if (!pdfBase64) return "";
+      const contents: any[] = [
+        { inlineData: { mimeType: "application/pdf", data: pdfBase64 } },
+      ];
+      for (const msg of historyMessages) {
+        contents.push({
+          role: msg.role === "user" ? "user" : "model",
+          parts: [{ text: msg.content }],
+        });
+      }
+      contents.push({ role: "user", parts: [{ text: userMsg }] });
+      const geminiRes = await callGeminiWithRetry({
+        model: "gemini-2.5-flash",
+        contents,
+        config: { systemInstruction },
       });
-    }
-    contents.push({
-      role: "user",
-      parts: [{ text: userMsg }],
-    });
+      return geminiRes.text || "";
+    };
 
     console.log(`[PDF Tutor Mode] Answering question for PDF: ${reportId}`);
 
     let tutorReply = "";
+    const conversationPrompt = `Here is the conversation history:\n${historyMessages.map((m: any) => `${m.role === "user" ? "User" : "Tutor"}: ${m.content}`).join("\n")}\n\nUser: ${userMsg}\n\nTutor:`;
 
-    // Priority order: 1. Groq, 2. OpenRouter, 3. Gemini
     if (process.env.GROQ_API_KEY) {
       try {
-        const conversationPrompt = `Here is the conversation history:\n${chatHistory.messages.map(m => `${m.role === 'user' ? 'User' : 'Tutor'}: ${m.content}`).join('\n')}\n\nUser: ${userMsg}\n\nTutor:`;
         tutorReply = await generateContentWithGroq(conversationPrompt, systemInstruction);
       } catch (groqErr: any) {
         console.warn("Groq PDF tutor failed, trying OpenRouter fallback:", groqErr.message);
         if (process.env.OPENROUTER_API_KEY) {
           try {
-            const conversationPrompt = `Here is the conversation history:\n${chatHistory.messages.map(m => `${m.role === 'user' ? 'User' : 'Tutor'}: ${m.content}`).join('\n')}\n\nUser: ${userMsg}\n\nTutor:`;
             tutorReply = await generateContentWithOpenRouter(conversationPrompt, systemInstruction);
           } catch (orErr: any) {
             console.warn("OpenRouter PDF tutor fallback failed, trying Gemini:", orErr.message);
             if (isGeminiKeyConfigured) {
-              const geminiRes = await callGeminiWithRetry({
-                model: "gemini-2.5-flash",
-                contents,
-                config: { systemInstruction }
-              });
-              tutorReply = geminiRes.text || "";
+              try { tutorReply = await callGeminiPdfTutor(); } catch (_) {}
             }
           }
         } else if (isGeminiKeyConfigured) {
-          try {
-            const geminiRes = await callGeminiWithRetry({
-              model: "gemini-2.5-flash",
-              contents,
-              config: { systemInstruction }
-            });
-            tutorReply = geminiRes.text || "";
-          } catch (_) {}
+          try { tutorReply = await callGeminiPdfTutor(); } catch (_) {}
         }
       }
     } else if (process.env.OPENROUTER_API_KEY) {
       try {
-        const conversationPrompt = `Here is the conversation history:\n${chatHistory.messages.map(m => `${m.role === 'user' ? 'User' : 'Tutor'}: ${m.content}`).join('\n')}\n\nUser: ${userMsg}\n\nTutor:`;
         tutorReply = await generateContentWithOpenRouter(conversationPrompt, systemInstruction);
       } catch (orErr: any) {
         console.warn("OpenRouter PDF tutor failed, trying Gemini:", orErr.message);
         if (isGeminiKeyConfigured) {
-          try {
-            const geminiRes = await callGeminiWithRetry({
-              model: "gemini-2.5-flash",
-              contents,
-              config: { systemInstruction }
-            });
-            tutorReply = geminiRes.text || "";
-          } catch (_) {}
+          try { tutorReply = await callGeminiPdfTutor(); } catch (_) {}
         }
       }
     } else if (isGeminiKeyConfigured) {
-      try {
-        const geminiRes = await callGeminiWithRetry({
-          model: "gemini-2.5-flash",
-          contents,
-          config: { systemInstruction }
-        });
-        tutorReply = geminiRes.text || "";
-      } catch (_) {}
+      try { tutorReply = await callGeminiPdfTutor(); } catch (_) {}
     }
 
-    // Ultimate fallback if all APIs are unavailable or failed: Mock Response
     if (!tutorReply) {
       console.log("[PDF Tutor Mode] All APIs failed or unconfigured. Engaging simulated tutor response.");
       tutorReply = generateMockTutorReply(userMsg, extractedTitle);
     }
 
-    // Save updated chat history
-    chatHistory.messages.push({ role: "user", content: userMsg });
-    chatHistory.messages.push({ role: "model", content: tutorReply });
+    const { error: saveErr } = await supabase.from("chat_messages").insert([
+      { report_id: reportId, user_id: req.userId, role: "user", content: userMsg },
+      { report_id: reportId, user_id: req.userId, role: "model", content: tutorReply },
+    ]);
+    if (saveErr) {
+      console.error("Failed persisting PDF chat messages:", saveErr.message);
+    }
 
-    fs.writeFileSync(chatPath, JSON.stringify(chatHistory, null, 2));
-
-    res.json({ reply: tutorReply, history: chatHistory.messages });
+    const updatedHistory = [
+      ...historyMessages,
+      { role: "user", content: userMsg },
+      { role: "model", content: tutorReply },
+    ];
+    res.json({ reply: tutorReply, history: updatedHistory });
   } catch (err: any) {
     console.error("PDF Tutor request failed:", err);
     res.status(500).json({ error: err.message || "Tutoring module error." });
   }
 });
 
-app.get("/api/pdf/chat-history/:id", authenticateUser, (req: any, res) => {
+app.get("/api/pdf/chat-history/:id", authenticateUser, async (req: any, res) => {
   try {
     const { id } = req.params;
-    const chatPath = path.join(process.cwd(), "saved_reports", req.userId, `${id}_chat.json`);
-    if (!fs.existsSync(chatPath)) {
-      return res.json({ messages: [] });
-    }
-    const history = JSON.parse(fs.readFileSync(chatPath, "utf8"));
-    res.json(history);
+    const { data, error } = await req.supabase
+      .from("chat_messages")
+      .select("role, content")
+      .eq("report_id", id)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true });
+    if (error) return res.status(500).json({ error: error.message });
+    res.json({ messages: data || [] });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
@@ -2139,40 +1923,38 @@ app.get("/api/pdf/chat-history/:id", authenticateUser, (req: any, res) => {
 
 app.post("/api/research/tutor", authenticateUser, async (req: any, res) => {
   try {
+    const supabase: SupabaseClient = req.supabase;
     const { reportId, message } = req.body;
     if (!reportId || !message) {
       return res.status(400).json({ error: "reportId and message are required." });
     }
 
-    const targetDir = path.join(process.cwd(), "saved_reports", req.userId);
-    const mdPath = path.join(targetDir, `${reportId}.md`);
-    const jsonPath = path.join(targetDir, `${reportId}.json`);
-    const chatPath = path.join(targetDir, `${reportId}_chat.json`);
-
-    if (!fs.existsSync(mdPath) || !fs.existsSync(jsonPath)) {
+    const { data: reportRow, error: repErr } = await supabase
+      .from("reports")
+      .select("id, markdown_content, briefing_summary")
+      .eq("id", reportId)
+      .maybeSingle();
+    if (repErr) return res.status(500).json({ error: repErr.message });
+    if (!reportRow || !reportRow.markdown_content) {
       return res.status(404).json({ error: "Associated research report context not found." });
     }
 
-    // Load report context
-    const reportMarkdown = fs.readFileSync(mdPath, "utf8");
-    const reportMetadata = JSON.parse(fs.readFileSync(jsonPath, "utf8"));
-
-    // Load chat history
-    let chatHistory = { messages: [] as any[] };
-    if (fs.existsSync(chatPath)) {
-      try {
-        chatHistory = JSON.parse(fs.readFileSync(chatPath, "utf8"));
-      } catch (_) {}
-    }
+    const { data: priorRows } = await supabase
+      .from("chat_messages")
+      .select("role, content")
+      .eq("report_id", reportId)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true });
+    const historyMessages = priorRows || [];
 
     const systemInstruction = `You are an expert Research Assistant Tutor acting as a dedicated sandbox for the compiled research.
 Your job is to answer any follow-up questions from the user about this research.
 
 Research Context:
-${reportMarkdown}
+${reportRow.markdown_content}
 
 Executive Summary Context:
-${reportMetadata.briefingSummary || ""}
+${reportRow.briefing_summary || ""}
 
 Guidelines:
 - **Source Truth:** Always ground your answers in the provided research first. If you must use outside knowledge to explain a concept, explicitly state so.
@@ -2181,41 +1963,31 @@ Guidelines:
 - **Direct Answers Only:** Answer the user's questions directly. Do not include meta-language, introductory sentences, or prefix phrases like "Based on the research...", "Here is the answer:", etc. Start the answer immediately.`;
 
     const userMsg = message.trim();
-
-    // Construct history array for Gemini contents format
-    const contents: any[] = [];
-    for (const msg of chatHistory.messages) {
-      contents.push({
-        role: msg.role === "user" ? "user" : "model",
-        parts: [{ text: msg.content }]
-      });
-    }
-    contents.push({
-      role: "user",
-      parts: [{ text: userMsg }]
-    });
+    const contents: any[] = historyMessages.map((msg: any) => ({
+      role: msg.role === "user" ? "user" : "model",
+      parts: [{ text: msg.content }],
+    }));
+    contents.push({ role: "user", parts: [{ text: userMsg }] });
 
     console.log(`[Research Tutor Mode] Answering question for report: ${reportId}`);
 
     let tutorReply = "";
-    
-    // Priority order: 1. Groq, 2. OpenRouter, 3. Gemini
+    const conversationPrompt = `Here is the conversation history:\n${historyMessages.map((m: any) => `${m.role === "user" ? "User" : "Tutor"}: ${m.content}`).join("\n")}\n\nUser: ${userMsg}\n\nTutor:`;
+
     if (process.env.GROQ_API_KEY) {
       try {
-        const conversationPrompt = `Here is the conversation history:\n${chatHistory.messages.map(m => `${m.role === 'user' ? 'User' : 'Tutor'}: ${m.content}`).join('\n')}\n\nUser: ${userMsg}\n\nTutor:`;
         tutorReply = await generateContentWithGroq(conversationPrompt, systemInstruction);
       } catch (groqErr: any) {
         console.warn("Groq tutor failed, trying OpenRouter fallback:", groqErr.message);
         if (process.env.OPENROUTER_API_KEY) {
           try {
-            const conversationPrompt = `Here is the conversation history:\n${chatHistory.messages.map(m => `${m.role === 'user' ? 'User' : 'Tutor'}: ${m.content}`).join('\n')}\n\nUser: ${userMsg}\n\nTutor:`;
             tutorReply = await generateContentWithOpenRouter(conversationPrompt, systemInstruction);
           } catch (orErr: any) {
             console.warn("OpenRouter tutor fallback failed, trying Gemini:", orErr.message);
             const geminiRes = await callGeminiWithRetry({
               model: "gemini-2.5-flash",
               contents,
-              config: { systemInstruction }
+              config: { systemInstruction },
             });
             tutorReply = geminiRes.text || "";
           }
@@ -2223,21 +1995,20 @@ Guidelines:
           const geminiRes = await callGeminiWithRetry({
             model: "gemini-2.5-flash",
             contents,
-            config: { systemInstruction }
+            config: { systemInstruction },
           });
           tutorReply = geminiRes.text || "";
         }
       }
     } else if (process.env.OPENROUTER_API_KEY) {
       try {
-        const conversationPrompt = `Here is the conversation history:\n${chatHistory.messages.map(m => `${m.role === 'user' ? 'User' : 'Tutor'}: ${m.content}`).join('\n')}\n\nUser: ${userMsg}\n\nTutor:`;
         tutorReply = await generateContentWithOpenRouter(conversationPrompt, systemInstruction);
       } catch (orErr: any) {
         console.warn("OpenRouter tutor failed, trying Gemini:", orErr.message);
         const geminiRes = await callGeminiWithRetry({
           model: "gemini-2.5-flash",
           contents,
-          config: { systemInstruction }
+          config: { systemInstruction },
         });
         tutorReply = geminiRes.text || "";
       }
@@ -2245,7 +2016,7 @@ Guidelines:
       const geminiRes = await callGeminiWithRetry({
         model: "gemini-2.5-flash",
         contents,
-        config: { systemInstruction }
+        config: { systemInstruction },
       });
       tutorReply = geminiRes.text || "";
     }
@@ -2254,33 +2025,41 @@ Guidelines:
       tutorReply = "I am sorry, I was unable to compile a response for this query from the provided research context.";
     }
 
-    // Save updated chat history
-    chatHistory.messages.push({ role: "user", content: userMsg });
-    chatHistory.messages.push({ role: "model", content: tutorReply });
+    const { error: saveErr } = await supabase.from("chat_messages").insert([
+      { report_id: reportId, user_id: req.userId, role: "user", content: userMsg },
+      { report_id: reportId, user_id: req.userId, role: "model", content: tutorReply },
+    ]);
+    if (saveErr) {
+      console.error("Failed persisting research chat messages:", saveErr.message);
+    }
 
-    fs.writeFileSync(chatPath, JSON.stringify(chatHistory, null, 2));
-
-    res.json({ reply: tutorReply, history: chatHistory.messages });
+    const updatedHistory = [
+      ...historyMessages,
+      { role: "user", content: userMsg },
+      { role: "model", content: tutorReply },
+    ];
+    res.json({ reply: tutorReply, history: updatedHistory });
   } catch (err: any) {
     console.error("Research Tutor request failed:", err);
     res.status(500).json({ error: err.message || "Tutoring module error." });
   }
 });
 
-app.get("/api/research/chat-history/:id", authenticateUser, (req: any, res) => {
+app.get("/api/research/chat-history/:id", authenticateUser, async (req: any, res) => {
   try {
     const { id } = req.params;
-    const chatPath = path.join(process.cwd(), "saved_reports", req.userId, `${id}_chat.json`);
-    if (!fs.existsSync(chatPath)) {
-      return res.json({ messages: [] });
-    }
-    const history = JSON.parse(fs.readFileSync(chatPath, "utf8"));
-    res.json(history);
+    const { data, error } = await req.supabase
+      .from("chat_messages")
+      .select("role, content")
+      .eq("report_id", id)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true });
+    if (error) return res.status(500).json({ error: error.message });
+    res.json({ messages: data || [] });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
 });
-
 
 // Configure Vite or Static Assets serving
 async function startApp() {

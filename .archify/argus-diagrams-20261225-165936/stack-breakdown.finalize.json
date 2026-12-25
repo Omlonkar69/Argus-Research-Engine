@@ -1,0 +1,665 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "explainer",
+  "quality": "showcase",
+  "startedAt": "2026-12-25T12:12:02.467Z",
+  "specification": {
+    "path": "E:\\Dell Latitude Strge\\OM 2.0\\Projects\\Argus Research Assistant 2.0\\.archify\\argus-diagrams-20261225-165936\\stack-breakdown.archify.md",
+    "sha256": "218657d06978bfd59326d9b9a31a23571ab8e7f928290b180e89b4549e71385b",
+    "bytes": 13869
+  },
+  "artifact": {
+    "path": "E:\\Dell Latitude Strge\\OM 2.0\\Projects\\Argus Research Assistant 2.0\\.archify\\argus-diagrams-20261225-165936\\stack-breakdown.html",
+    "sha256": "57f6a66e4408888d9d2b5f0a0b54e00420136648119fa0fede6ad7065c7ea942",
+    "bytes": 1117165
+  },
+  "stages": {
+    "browser-check": {
+      "status": "not-run",
+      "execution": "not-requested"
+    },
+    "validate": {
+      "status": "pass",
+      "exitCode": 0,
+      "durationMs": null,
+      "execution": "embedded-in-deliver",
+      "command": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "C:\\Users\\User\\.agents\\skills\\archify\\bin\\archify.mjs",
+        "deliver",
+        "explainer",
+        "E:\\Dell Latitude Strge\\OM 2.0\\Projects\\Argus Research Assistant 2.0\\.archify\\argus-diagrams-20261225-165936\\stack-breakdown.archify.md",
+        "E:\\Dell Latitude Strge\\OM 2.0\\Projects\\Argus Research Assistant 2.0\\.archify\\argus-diagrams-20261225-165936\\stack-breakdown.html",
+        "--quality",
+        "showcase",
+        "--repo-root",
+        "E:\\Dell Latitude Strge\\OM 2.0\\Projects\\Argus Research Assistant 2.0",
+        "--json"
+      ],
+      "receipt": {
+        "schemaVersion": 1,
+        "ok": true,
+        "command": "validate",
+        "specification": {
+          "sha256": "218657d06978bfd59326d9b9a31a23571ab8e7f928290b180e89b4549e71385b",
+          "bytes": 13869
+        },
+        "validation": {
+          "checksPassed": 5,
+          "checkCount": 5,
+          "compositionProfile": "showcase",
+          "compositionStatus": "pass",
+          "errors": 0,
+          "warnings": 0
+        }
+      }
+    },
+    "deliver": {
+      "status": "pass",
+      "exitCode": 0,
+      "durationMs": 952,
+      "command": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "C:\\Users\\User\\.agents\\skills\\archify\\bin\\archify.mjs",
+        "deliver",
+        "explainer",
+        "E:\\Dell Latitude Strge\\OM 2.0\\Projects\\Argus Research Assistant 2.0\\.archify\\argus-diagrams-20261225-165936\\stack-breakdown.archify.md",
+        "E:\\Dell Latitude Strge\\OM 2.0\\Projects\\Argus Research Assistant 2.0\\.archify\\argus-diagrams-20261225-165936\\stack-breakdown.html",
+        "--quality",
+        "showcase",
+        "--repo-root",
+        "E:\\Dell Latitude Strge\\OM 2.0\\Projects\\Argus Research Assistant 2.0",
+        "--json"
+      ],
+      "receipt": {
+        "schemaVersion": 1,
+        "receiptId": "1c03f866-fccc-4127-b76c-662410ccbc78",
+        "ok": true,
+        "command": "deliver",
+        "type": "explainer",
+        "input": "E:\\Dell Latitude Strge\\OM 2.0\\Projects\\Argus Research Assistant 2.0\\.archify\\argus-diagrams-20261225-165936\\stack-breakdown.archify.md",
+        "output": "E:\\Dell Latitude Strge\\OM 2.0\\Projects\\Argus Research Assistant 2.0\\.archify\\argus-diagrams-20261225-165936\\stack-breakdown.html",
+        "explainer": {
+          "preparedSha256": "245c87275755f71041ed0d1880ac1df55e3f2e6512ed51c9efde09d87c91872f",
+          "dependencies": [
+            {
+              "kind": "repository",
+              "id": "pkg",
+              "path": "package.json",
+              "revision": "651dcb32ad9782103b6141894630b303a73365ce",
+              "sha256": "66eae5f0f275060d598f6e3dd9f0339e928cbe4cef29e289f29ee27d80adbad4",
+              "bytes": 892
+            },
+            {
+              "kind": "repository",
+              "id": "srv-auth",
+              "path": "server.ts",
+              "revision": "651dcb32ad9782103b6141894630b303a73365ce",
+              "sha256": "1827f903308461fe06155eedc1c299c97effc8d8836ab9f6c197b8b24d84029d",
+              "bytes": 4030
+            },
+            {
+              "kind": "repository",
+              "id": "srv-keys",
+              "path": "server.ts",
+              "revision": "651dcb32ad9782103b6141894630b303a73365ce",
+              "sha256": "e91bf4ee88918ed00581e5fc37c766935ae814a6f9b951314415ab49f9784bf2",
+              "bytes": 8355
+            },
+            {
+              "kind": "repository",
+              "id": "srv-body",
+              "path": "server.ts",
+              "revision": "651dcb32ad9782103b6141894630b303a73365ce",
+              "sha256": "f2574cb6b6a0976819b0aeee559b1760f9c2671c5c8c1b428385cf9d8602958b",
+              "bytes": 105
+            },
+            {
+              "kind": "repository",
+              "id": "srv-sso",
+              "path": "server.ts",
+              "revision": "651dcb32ad9782103b6141894630b303a73365ce",
+              "sha256": "c5181893381a773148feb766889489a914392fb6667b54e5adb36c72f67dfcb3",
+              "bytes": 9140
+            },
+            {
+              "kind": "repository",
+              "id": "srv-audio",
+              "path": "server.ts",
+              "revision": "651dcb32ad9782103b6141894630b303a73365ce",
+              "sha256": "a8ef687370b94c3fb69bd5b81c3ac805c3e3414556ae034e6f80db64ee139e9c",
+              "bytes": 4428
+            },
+            {
+              "kind": "repository",
+              "id": "srv-critic",
+              "path": "server.ts",
+              "revision": "651dcb32ad9782103b6141894630b303a73365ce",
+              "sha256": "fc20c3ba1b02a226264424a138df95ee3dc9b975ea11bb9cfa940e04f848b663",
+              "bytes": 2341
+            },
+            {
+              "kind": "repository",
+              "id": "srv-stream",
+              "path": "server.ts",
+              "revision": "651dcb32ad9782103b6141894630b303a73365ce",
+              "sha256": "86738cc9698c8086f814d0388ab5386f6b7bb8e2675b8a6d60a972f92263ec07",
+              "bytes": 14323
+            },
+            {
+              "kind": "repository",
+              "id": "srv-writer",
+              "path": "server.ts",
+              "revision": "651dcb32ad9782103b6141894630b303a73365ce",
+              "sha256": "2a06292e2f30e8010390fa1a3319618d90f88355bc9d321526e56c23520dbedd",
+              "bytes": 7541
+            },
+            {
+              "kind": "repository",
+              "id": "srv-tts",
+              "path": "server.ts",
+              "revision": "651dcb32ad9782103b6141894630b303a73365ce",
+              "sha256": "1a14466298c04bc7bcd3e08280e6fedc2a123ae09e86379a57fbe62c0b7e4bbe",
+              "bytes": 4671
+            },
+            {
+              "kind": "repository",
+              "id": "srv-pdf",
+              "path": "server.ts",
+              "revision": "651dcb32ad9782103b6141894630b303a73365ce",
+              "sha256": "77ce0e2f5f7955011e99100684060079b1151f1fb09c06b7e4698a20e05fcd48",
+              "bytes": 4036
+            },
+            {
+              "kind": "repository",
+              "id": "srv-tutor",
+              "path": "server.ts",
+              "revision": "651dcb32ad9782103b6141894630b303a73365ce",
+              "sha256": "211e07a78adb5aa4e7eaf669e063fd6ec9259dd035f9013dcb922adaf756c929",
+              "bytes": 12677
+            },
+            {
+              "kind": "repository",
+              "id": "srv-vite",
+              "path": "server.ts",
+              "revision": "651dcb32ad9782103b6141894630b303a73365ce",
+              "sha256": "5fc6cb5abc48b076e9ae0fd7fd673a9ee59027765ece841622d837ab5ea7bbf9",
+              "bytes": 552
+            },
+            {
+              "kind": "repository",
+              "id": "fb-shim",
+              "path": "src/lib/firebase.ts",
+              "revision": "651dcb32ad9782103b6141894630b303a73365ce",
+              "sha256": "19a869277e35bc24d4087ac51cc0cca97b0f00f7a3e1472d11a5758b611e4542",
+              "bytes": 2102
+            },
+            {
+              "kind": "repository",
+              "id": "ui-sse",
+              "path": "src/App.tsx",
+              "revision": "651dcb32ad9782103b6141894630b303a73365ce",
+              "sha256": "5f4ff41f0abd821e4292af638933fd224271db1c5d7b6e0d5ac8b077e4d58cd0",
+              "bytes": 3175
+            },
+            {
+              "kind": "repository",
+              "id": "ui-audio",
+              "path": "src/components/ReportViewer.tsx",
+              "revision": "651dcb32ad9782103b6141894630b303a73365ce",
+              "sha256": "e03257571bec6c099edacc44e03ed784163a2259b4210bae0aae30b4143ee5c5",
+              "bytes": 8052
+            },
+            {
+              "kind": "repository",
+              "id": "pdf-upload",
+              "path": "src/components/PdfAnalyst.tsx",
+              "revision": "651dcb32ad9782103b6141894630b303a73365ce",
+              "sha256": "b281e5912db95053db24544cad33b907cd037625f0f6eba5e5a51c2f63fdfe32",
+              "bytes": 1272
+            },
+            {
+              "kind": "repository",
+              "id": "py-req",
+              "path": "agent_engine/requirements.txt",
+              "revision": "651dcb32ad9782103b6141894630b303a73365ce",
+              "sha256": "426b5b717cb6ea8b779c66812d300ba47d462a0c1a60f1055175da289917d6bb",
+              "bytes": 64
+            },
+            {
+              "kind": "repository",
+              "id": "py-gtts",
+              "path": "agent_engine/graph.py",
+              "revision": "651dcb32ad9782103b6141894630b303a73365ce",
+              "sha256": "f27118c57ea29a7e46556d5c63240220d124f988f2ad36d4ab9657f634054969",
+              "bytes": 1474
+            },
+            {
+              "kind": "diagram-spec",
+              "id": "stack-map",
+              "inline": true,
+              "sha256": "8645c24d4945a0cb4ccc551d6a9bb3d59e1cf05db3f5b9d51ebb62bfc7bade84",
+              "bytes": 3040
+            }
+          ]
+        },
+        "specification": {
+          "sha256": "218657d06978bfd59326d9b9a31a23571ab8e7f928290b180e89b4549e71385b",
+          "bytes": 13869
+        },
+        "artifact": {
+          "sha256": "57f6a66e4408888d9d2b5f0a0b54e00420136648119fa0fede6ad7065c7ea942",
+          "bytes": 1117165
+        },
+        "validation": {
+          "checksPassed": 5,
+          "checkCount": 5,
+          "compositionProfile": "showcase",
+          "compositionStatus": "pass",
+          "errors": 0,
+          "warnings": 0
+        },
+        "update": {
+          "status": "unavailable",
+          "installedVersion": null,
+          "availableVersion": null,
+          "releaseNotes": null,
+          "checkedAt": null,
+          "source": null,
+          "noticeRequired": false,
+          "noticeText": null,
+          "reason": "disabled"
+        }
+      }
+    },
+    "check": {
+      "status": "pass",
+      "exitCode": 0,
+      "durationMs": 545,
+      "command": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "C:\\Users\\User\\.agents\\skills\\archify\\bin\\archify.mjs",
+        "check",
+        "E:\\Dell Latitude Strge\\OM 2.0\\Projects\\Argus Research Assistant 2.0\\.archify\\argus-diagrams-20261225-165936\\stack-breakdown.html",
+        "--require-provenance"
+      ],
+      "receipt": {
+        "ok": true,
+        "file": "E:\\Dell Latitude Strge\\OM 2.0\\Projects\\Argus Research Assistant 2.0\\.archify\\argus-diagrams-20261225-165936\\stack-breakdown.html",
+        "family": "explainer",
+        "artifact": {
+          "sha256": "57f6a66e4408888d9d2b5f0a0b54e00420136648119fa0fede6ad7065c7ea942",
+          "bytes": 1117165
+        },
+        "checks": [
+          {
+            "name": "explainer_structure",
+            "ok": true,
+            "details": [
+              "134 unique DOM IDs"
+            ]
+          },
+          {
+            "name": "explainer_payload_identity",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "explainer_dependencies",
+            "ok": true,
+            "details": [
+              "20 frozen dependencies"
+            ]
+          },
+          {
+            "name": "explainer_native_diagrams",
+            "ok": true,
+            "details": [
+              "stack-map: pass"
+            ]
+          },
+          {
+            "name": "explainer_caption_targets",
+            "ok": true,
+            "details": []
+          }
+        ],
+        "diagnostics": [],
+        "composition": {
+          "schemaVersion": 1,
+          "profile": "showcase",
+          "status": "pass",
+          "summary": {
+            "errors": 0,
+            "warnings": 0
+          },
+          "issues": [],
+          "nativeDiagrams": [
+            {
+              "id": "stack-map",
+              "receipt": {
+                "ok": true,
+                "file": "<explainer:stack-map>",
+                "artifact": {
+                  "sha256": "8f2ead9307e56a354e2132eb23c45678623e67c375b316666d25ae7ac49f3e64",
+                  "bytes": 1219043
+                },
+                "checks": [
+                  {
+                    "name": "single_svg",
+                    "ok": true,
+                    "details": [
+                      "found 1 <svg> block(s)"
+                    ]
+                  },
+                  {
+                    "name": "finite_svg",
+                    "ok": true,
+                    "details": []
+                  },
+                  {
+                    "name": "orthogonal_arrows",
+                    "ok": true,
+                    "details": []
+                  },
+                  {
+                    "name": "label_route_clearance",
+                    "ok": true,
+                    "details": []
+                  },
+                  {
+                    "name": "relationship_crossings",
+                    "ok": true,
+                    "details": []
+                  },
+                  {
+                    "name": "relationship_corridors",
+                    "ok": true,
+                    "details": []
+                  },
+                  {
+                    "name": "container_border_runs",
+                    "ok": true,
+                    "details": []
+                  },
+                  {
+                    "name": "route_rhythm",
+                    "ok": true,
+                    "details": []
+                  },
+                  {
+                    "name": "legend_clearance",
+                    "ok": true,
+                    "details": []
+                  }
+                ],
+                "composition": {
+                  "schemaVersion": 1,
+                  "profile": "showcase",
+                  "status": "pass",
+                  "summary": {
+                    "errors": 0,
+                    "warnings": 0
+                  },
+                  "metrics": {
+                    "properCrossings": 0,
+                    "resolvedCrossovers": 6,
+                    "ambiguousCorridors": 0,
+                    "arrowheadCollisions": 0,
+                    "containerBorderRuns": 0,
+                    "labelRouteClearanceIssues": 0,
+                    "labelCanvasOverflowIssues": 0,
+                    "minLabelRouteClearance": 6,
+                    "desktopReadabilityIssues": 0,
+                    "viewportHeightIssues": 0,
+                    "minProjectedNodeTextPx": 7.5,
+                    "maxBends": 4,
+                    "routesOverSuggestedBends": 2,
+                    "maxStretch": 1.304,
+                    "routesOverSuggestedStretch": 0,
+                    "minSegmentPx": 16,
+                    "minInteriorSegmentPx": 28,
+                    "shortSegmentCount": 0,
+                    "shortEndpointSegmentCount": 0,
+                    "shortInteriorSegmentCount": 0,
+                    "microSegmentCount": 0
+                  },
+                  "suggestedLimits": {
+                    "bendsPerRelationship": 2,
+                    "stretch": 1.35,
+                    "segmentPx": 16,
+                    "microSegmentPx": 8
+                  },
+                  "routeReview": {
+                    "crossings": [
+                      {
+                        "left": {
+                          "id": "api-to-pipe-1",
+                          "from": "api",
+                          "to": "pipe",
+                          "label": "SSE pipeline",
+                          "collectionIndex": 4,
+                          "artifactIndex": 5
+                        },
+                        "right": {
+                          "id": "pdf-to-fs-1",
+                          "from": "pdf",
+                          "to": "fs",
+                          "label": ".pdf, _chat.json",
+                          "collectionIndex": 9,
+                          "artifactIndex": 10
+                        },
+                        "point": [
+                          901,
+                          296
+                        ]
+                      },
+                      {
+                        "left": {
+                          "id": "pipe-to-fs-1",
+                          "from": "pipe",
+                          "to": "fs",
+                          "label": "json, md, .mp3",
+                          "collectionIndex": 8,
+                          "artifactIndex": 9
+                        },
+                        "right": {
+                          "id": "pdf-to-fs-1",
+                          "from": "pdf",
+                          "to": "fs",
+                          "label": ".pdf, _chat.json",
+                          "collectionIndex": 9,
+                          "artifactIndex": 10
+                        },
+                        "point": [
+                          1208,
+                          164
+                        ],
+                        "sharedNode": "fs"
+                      },
+                      {
+                        "left": {
+                          "id": "tts-to-fs-1",
+                          "from": "tts",
+                          "to": "fs",
+                          "label": "read PCM/WAV",
+                          "collectionIndex": 10,
+                          "artifactIndex": 11
+                        },
+                        "right": {
+                          "id": "pipe-to-gem-1",
+                          "from": "pipe",
+                          "to": "gem",
+                          "label": "search &amp; TTS Kore",
+                          "collectionIndex": 11,
+                          "artifactIndex": 12
+                        },
+                        "point": [
+                          1189,
+                          241.99999999999994
+                        ]
+                      },
+                      {
+                        "left": {
+                          "id": "tts-to-fs-1",
+                          "from": "tts",
+                          "to": "fs",
+                          "label": "read PCM/WAV",
+                          "collectionIndex": 10,
+                          "artifactIndex": 11
+                        },
+                        "right": {
+                          "id": "pipe-to-alt-1",
+                          "from": "pipe",
+                          "to": "alt",
+                          "label": "critic &amp; writer",
+                          "collectionIndex": 12,
+                          "artifactIndex": 13
+                        },
+                        "point": [
+                          1189,
+                          475
+                        ]
+                      },
+                      {
+                        "left": {
+                          "id": "tts-to-fs-1",
+                          "from": "tts",
+                          "to": "fs",
+                          "label": "read PCM/WAV",
+                          "collectionIndex": 10,
+                          "artifactIndex": 11
+                        },
+                        "right": {
+                          "id": "pdf-to-gem-1",
+                          "from": "pdf",
+                          "to": "gem",
+                          "label": "PDF extraction",
+                          "collectionIndex": 13,
+                          "artifactIndex": 14
+                        },
+                        "point": [
+                          1043,
+                          515
+                        ]
+                      },
+                      {
+                        "left": {
+                          "id": "tts-to-fs-1",
+                          "from": "tts",
+                          "to": "fs",
+                          "label": "read PCM/WAV",
+                          "collectionIndex": 10,
+                          "artifactIndex": 11
+                        },
+                        "right": {
+                          "id": "pdf-to-alt-1",
+                          "from": "pdf",
+                          "to": "alt",
+                          "label": "primary tutor Q&amp;A",
+                          "collectionIndex": 14,
+                          "artifactIndex": 15
+                        },
+                        "point": [
+                          1189,
+                          496
+                        ]
+                      }
+                    ],
+                    "detours": [
+                      {
+                        "relationship": {
+                          "id": "pdf-to-fs-1",
+                          "from": "pdf",
+                          "to": "fs",
+                          "label": ".pdf, _chat.json",
+                          "collectionIndex": 9,
+                          "artifactIndex": 10
+                        },
+                        "bends": 4,
+                        "stretch": 1.09
+                      },
+                      {
+                        "relationship": {
+                          "id": "tts-to-fs-1",
+                          "from": "tts",
+                          "to": "fs",
+                          "label": "read PCM/WAV",
+                          "collectionIndex": 10,
+                          "artifactIndex": 11
+                        },
+                        "bends": 4,
+                        "stretch": 1
+                      }
+                    ]
+                  },
+                  "leadingSpace": {
+                    "measured": true,
+                    "emptyTopPx": 80,
+                    "emptyTopRatio": 0.104,
+                    "occupiedTop": 80,
+                    "viewBoxTop": 0,
+                    "canvasHeight": 766,
+                    "typicalNodeHeight": 60,
+                    "reviewSuggested": false
+                  },
+                  "desktopReadability": {
+                    "budgetBasis": "recognized-declared-wide",
+                    "readerContract": "declared-wide-v1",
+                    "availableDiagramWidth": 1065,
+                    "actualBudgetPx": 1065,
+                    "actualReaderWidth": 1095,
+                    "desiredReaderWidth": 1095,
+                    "viewportCap": 1376,
+                    "limit": "source-size",
+                    "requestedTargetPx": 7.5,
+                    "requestedTargetMet": true,
+                    "hardFloorPx": 6,
+                    "hardFloorMet": true,
+                    "minimumOwner": {
+                      "kind": "edge",
+                      "id": "ui-to-shim-1",
+                      "from": "ui",
+                      "to": "shim"
+                    },
+                    "minimumSourceTextPx": 10,
+                    "minimumProjectedTextPx": 7.5,
+                    "semanticTextCount": 25
+                  },
+                  "issues": []
+                }
+              }
+            }
+          ]
+        },
+        "provenance": "current",
+        "deliveryReceiptId": "1c03f866-fccc-4127-b76c-662410ccbc78"
+      }
+    }
+  },
+  "browserCheck": {
+    "requested": false,
+    "ran": false
+  },
+  "diagnostics": [],
+  "evidence": {
+    "receipt": "E:\\Dell Latitude Strge\\OM 2.0\\Projects\\Argus Research Assistant 2.0\\.archify\\argus-diagrams-20261225-165936\\stack-breakdown.finalize.json",
+    "summaryReceipt": "E:\\Dell Latitude Strge\\OM 2.0\\Projects\\Argus Research Assistant 2.0\\.archify\\argus-diagrams-20261225-165936\\stack-breakdown.finalize-summary.json"
+  },
+  "visualReview": "not-requested",
+  "finishedAt": "2026-12-25T12:12:10.423Z",
+  "durationMs": 7955,
+  "update": {
+    "status": "current",
+    "installedVersion": "3.4.0",
+    "availableVersion": "3.4.0",
+    "releaseNotes": null,
+    "checkedAt": "2026-12-25T11:39:27.548Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  }
+}

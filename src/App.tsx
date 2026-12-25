@@ -28,22 +28,11 @@ import {
 import { ReportMetadata } from "./types";
 import ReportViewer from "./components/ReportViewer";
 import { 
-  db, 
-  auth, 
-  handleFirestoreError, 
-  OperationType,
-  onAuthStateChanged, 
-  multiFactor, 
-  PhoneAuthProvider, 
-  PhoneMultiFactorGenerator, 
-  RecaptchaVerifier,
-  collection, 
-  query, 
-  orderBy, 
-  onSnapshot, 
-  doc, 
-  setDoc 
-} from "./lib/firebase";
+  getSupabaseClient,
+  getAccessToken,
+  mapSupabaseUser,
+  type ArgusUser,
+} from "./lib/supabase";
 import AuthPage from "./components/AuthPage";
 import PdfAnalyst from "./components/PdfAnalyst";
 
@@ -62,17 +51,17 @@ export default function App() {
   const [activeView, setActiveView] = useState<"research" | "pdf">("research");
   
   // Auth state tracking
-  const [user, setUser] = useState<any>(null);
+  const [user, setUser] = useState<ArgusUser | null>(null);
   const [isAuthLoading, setIsAuthLoading] = useState(true);
   const [enrolledFactors, setEnrolledFactors] = useState<any[]>([]);
 
-  // SMS MFA Control states
+  // TOTP Authenticator MFA Control states (Supabase Auth MFA)
   const [showSecurityModal, setShowSecurityModal] = useState(false);
-  const [mfaPhoneNumber, setMfaPhoneNumber] = useState("");
+  const [mfaEnrollData, setMfaEnrollData] = useState<{ factorId: string; qrCode: string; secret: string } | null>(null);
   const [mfaCode, setMfaCode] = useState("");
-  const [mfaVerificationId, setMfaVerificationId] = useState<string | null>(null);
   const [mfaStatusMsg, setMfaStatusMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [isMfaActionLoading, setIsMfaActionLoading] = useState(false);
+  const hasRestoredLastReportRef = useRef<string | null>(null);
 
   // Searching/Research Core States
   const [searchTopic, setSearchTopic] = useState("");
@@ -113,60 +102,123 @@ export default function App() {
 
   const terminalEndRef = useRef<HTMLDivElement | null>(null);
 
-  // Sync Firebase Auth State
+  const refreshMfaFactors = async () => {
+    try {
+      const supabase = await getSupabaseClient();
+      const { data } = await supabase.auth.mfa.listFactors();
+      const verified = (data?.totp || []).filter((f: any) => f.status === "verified");
+      setEnrolledFactors(verified);
+    } catch {
+      setEnrolledFactors([]);
+    }
+  };
+
+  // Sync Supabase Auth State (persists across reloads and Google OAuth redirects)
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
-      if (firebaseUser) {
-        setUser(firebaseUser);
-        setEnrolledFactors(multiFactor(firebaseUser).enrolledFactors || []);
-      } else {
+    let active = true;
+    let subscription: { unsubscribe: () => void } | null = null;
+
+    const syncSession = async (supabase: any, session: any) => {
+      if (!active) return;
+      if (!session?.user) {
+        hasRestoredLastReportRef.current = null;
         setUser(null);
         setEnrolledFactors([]);
         setActiveView("research");
         setActiveReport(null);
+        setReports([]);
+        setIsAuthLoading(false);
+        return;
       }
+
+      // Enforce Supabase MFA (AAL2) before entering the workspace if user has a verified TOTP factor
+      const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+      if (aal && aal.nextLevel === "aal2" && aal.currentLevel !== "aal2") {
+        setUser(null);
+        setIsAuthLoading(false);
+        return;
+      }
+
+      const mapped = mapSupabaseUser(session.user);
+      setUser(mapped);
+      if (mapped) await refreshMfaFactors();
       setIsAuthLoading(false);
-    });
-    return () => unsubscribe();
+    };
+
+    getSupabaseClient()
+      .then(async (supabase) => {
+        if (!active) return;
+        const { data } = await supabase.auth.getSession();
+        await syncSession(supabase, data.session);
+
+        const listener = supabase.auth.onAuthStateChange((_event, session) => {
+          syncSession(supabase, session);
+        });
+        subscription = listener.data.subscription;
+      })
+      .catch((err) => {
+        console.error("Supabase initialization error:", err);
+        if (active) setIsAuthLoading(false);
+      });
+
+    return () => {
+      active = false;
+      subscription?.unsubscribe();
+    };
   }, []);
 
-  // Fetch Reports list from backend specific to this authenticated user
+  // Fetch Reports from Supabase backend and auto-restore last active report across logins/devices
   useEffect(() => {
     if (!user) {
       setReports([]);
       return;
     }
-    fetchReports();
-  }, [user]);
+    const shouldRestore = hasRestoredLastReportRef.current !== user.uid;
+    fetchReports(shouldRestore);
+  }, [user?.uid]);
+
+  const persistLastActiveReport = async (reportId: string | null) => {
+    try {
+      const token = await getAccessToken();
+      if (!token) return;
+      await fetch("/api/user/last-report", {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ reportId }),
+      });
+    } catch (err) {
+      console.warn("Could not persist last active report:", err);
+    }
+  };
 
   // ==========================================
-  // SMS MFA MANAGEMENT ACTIONS
+  // SUPABASE TOTP MFA MANAGEMENT ACTIONS
   // ==========================================
-  const handleMfaEnrollSend = async () => {
-    if (!auth.currentUser) return;
-    if (!mfaPhoneNumber) {
-      setMfaStatusMsg({ type: "error", text: "Please enter a valid phone number with country code (e.g. +14155552671)." });
-      return;
-    }
+  const handleMfaEnrollStart = async () => {
     setMfaStatusMsg(null);
     setIsMfaActionLoading(true);
     try {
-      const verifier = new RecaptchaVerifier(auth, "mfa-enroll-recaptcha-container", {
-        size: "invisible",
+      const supabase = await getSupabaseClient();
+      const { data, error } = await supabase.auth.mfa.enroll({
+        factorType: "totp",
+        friendlyName: "Argus Authenticator",
       });
-      const mUser = multiFactor(auth.currentUser);
-      const session = await mUser.getSession();
-      
-      const phoneAuthProvider = new PhoneAuthProvider(auth);
-      const verificationId = await phoneAuthProvider.verifyPhoneNumber({
-        phoneNumber: mfaPhoneNumber,
-        session
-      }, verifier);
-      setMfaVerificationId(verificationId);
-      setMfaStatusMsg({ type: "success", text: "Verification code sent to " + mfaPhoneNumber });
+      if (error || !data) throw error || new Error("Could not start TOTP enrollment.");
+      setMfaEnrollData({
+        factorId: data.id,
+        qrCode: data.totp.qr_code,
+        secret: data.totp.secret,
+      });
+      setMfaStatusMsg({
+        type: "success",
+        text: "Scan the QR code with your authenticator app, then enter the 6-digit code.",
+      });
     } catch (err: any) {
-      console.error("SMS dispatch error:", err);
-      setMfaStatusMsg({ type: "error", text: "Failed to dispatch SMS: " + err.message });
+      console.error("TOTP enroll error:", err);
+      setMfaStatusMsg({ type: "error", text: "Failed to start MFA setup: " + (err?.message || err) });
     } finally {
       setIsMfaActionLoading(false);
     }
@@ -174,45 +226,41 @@ export default function App() {
 
   const handleMfaEnrollSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!auth.currentUser || !mfaVerificationId || !mfaCode) return;
+    if (!mfaEnrollData || mfaCode.length < 6) return;
     setMfaStatusMsg(null);
     setIsMfaActionLoading(true);
     try {
-      const cred = PhoneAuthProvider.credential(mfaVerificationId, mfaCode);
-      const assertion = PhoneMultiFactorGenerator.assertion(cred);
-      
-      const mUser = multiFactor(auth.currentUser);
-      await mUser.enroll(assertion, "SMS Secure Key");
-      
-      // Update state
-      setEnrolledFactors(multiFactor(auth.currentUser).enrolledFactors || []);
+      const supabase = await getSupabaseClient();
+      const { error } = await supabase.auth.mfa.challengeAndVerify({
+        factorId: mfaEnrollData.factorId,
+        code: mfaCode,
+      });
+      if (error) throw error;
+      await refreshMfaFactors();
       setMfaCode("");
-      setMfaVerificationId(null);
-      setMfaPhoneNumber("");
-      setMfaStatusMsg({ type: "success", text: "SMS Multi-Factor Authentication successfully ENABLED!" });
+      setMfaEnrollData(null);
+      setMfaStatusMsg({ type: "success", text: "Authenticator App MFA successfully ENABLED!" });
     } catch (err: any) {
-      console.error("Enrollment error:", err);
-      setMfaStatusMsg({ type: "error", text: "Verification failed: " + err.message });
+      console.error("TOTP verify error:", err);
+      setMfaStatusMsg({ type: "error", text: "Verification failed: " + (err?.message || err) });
     } finally {
       setIsMfaActionLoading(false);
     }
   };
 
   const handleMfaUnenroll = async (factorInfo: any) => {
-    if (!auth.currentUser) return;
-    if (!confirm("Are you sure you want to disable SMS Multi-factor authentication? This weakens your account security.")) return;
+    if (!confirm("Are you sure you want to disable Authenticator MFA? This weakens your account security.")) return;
     setMfaStatusMsg(null);
     setIsMfaActionLoading(true);
     try {
-      const mUser = multiFactor(auth.currentUser);
-      await mUser.unenroll(factorInfo);
-      
-      // Update state
-      setEnrolledFactors(multiFactor(auth.currentUser).enrolledFactors || []);
-      setMfaStatusMsg({ type: "success", text: "SMS Multi-Factor Authentication successfully DISABLED." });
+      const supabase = await getSupabaseClient();
+      const { error } = await supabase.auth.mfa.unenroll({ factorId: factorInfo.id });
+      if (error) throw error;
+      await refreshMfaFactors();
+      setMfaStatusMsg({ type: "success", text: "Authenticator App MFA successfully DISABLED." });
     } catch (err: any) {
       console.error("Unenrollment error:", err);
-      setMfaStatusMsg({ type: "error", text: "Failed to disable MFA: " + err.message });
+      setMfaStatusMsg({ type: "error", text: "Failed to disable MFA: " + (err?.message || err) });
     } finally {
       setIsMfaActionLoading(false);
     }
@@ -225,27 +273,48 @@ export default function App() {
     }
   }, [timelineLogs]);
 
-  const fetchReports = async () => {
+  const fetchReports = async (restoreLastActive = false) => {
     try {
-      const token = localStorage.getItem("argus_auth_token");
+      const token = await getAccessToken();
+      if (!token) return;
       const res = await fetch("/api/reports", {
         headers: {
-          "Authorization": `Bearer ${token}`
-        }
+          Authorization: `Bearer ${token}`,
+        },
       });
       if (!res.ok) {
         throw new Error(`Failed to fetch reports: ${res.status}`);
       }
-      const list = await res.json();
+      const payload = await res.json();
+      const list: ReportMetadata[] = Array.isArray(payload)
+        ? payload
+        : Array.isArray(payload?.reports)
+          ? payload.reports
+          : [];
+      const lastActiveReportId: string | null = Array.isArray(payload)
+        ? null
+        : payload?.lastActiveReportId || null;
+
       setReports(list);
+
+      if (restoreLastActive && user?.uid && list.length > 0) {
+        hasRestoredLastReportRef.current = user.uid;
+        const target =
+          (lastActiveReportId && list.find((r) => r.id === lastActiveReportId)) ||
+          list[0];
+        if (target) {
+          setActiveReport(target);
+          setActiveView(target.type === "pdf_analysis" ? "pdf" : "research");
+        }
+      }
     } catch (err) {
       console.error("Could not fetch reports list:", err);
     }
   };
 
-  const handleLaunchResearch = (topicText: string) => {
+  const handleLaunchResearch = async (topicText: string) => {
     if (!topicText.trim()) return;
-    
+
     // Clear previous stream states
     setSearchError(null);
     setTimelineLogs([]);
@@ -259,8 +328,10 @@ export default function App() {
     setIsSearching(true);
     setActiveReport(null);
 
-    const token = localStorage.getItem("argus_auth_token");
-    const eventSource = new EventSource(`/api/research/stream?topic=${encodeURIComponent(topicText)}&token=${encodeURIComponent(token || "")}`);
+    const token = await getAccessToken();
+    const eventSource = new EventSource(
+      `/api/research/stream?topic=${encodeURIComponent(topicText)}&token=${encodeURIComponent(token || "")}`
+    );
 
     eventSource.addEventListener("log", (e: any) => {
       try {
@@ -320,7 +391,12 @@ export default function App() {
         setIsSearching(false);
         
         setActiveReport(data);
-        fetchReports();
+        setReports((prev) => {
+          const filtered = prev.filter((r) => r.id !== data.id);
+          return [data, ...filtered];
+        });
+        persistLastActiveReport(data.id);
+        fetchReports(false);
       } catch (err) {
         console.error(err);
       }
@@ -437,6 +513,7 @@ export default function App() {
                   key={rep.id}
                   onClick={() => {
                     setActiveReport(rep);
+                    persistLastActiveReport(rep.id);
                     if (isPdf) {
                       setActiveView("pdf");
                     } else {
@@ -495,8 +572,12 @@ export default function App() {
               </span>
             </div>
             <button
-              onClick={() => {
-                auth.signOut();
+              onClick={async () => {
+                const supabase = await getSupabaseClient();
+                await supabase.auth.signOut();
+                if (user?.uid) {
+                  localStorage.removeItem(`argus_reports_${user.uid}`);
+                }
                 setIsSidebarOpen(false);
               }}
               className="p-1.5 px-2.5 border border-[#2D3139] hover:border-red-500 hover:text-red-400 text-gray-400 transition-all font-mono text-[9px] font-bold rounded cursor-pointer shrink-0 uppercase tracking-widest"
@@ -509,8 +590,7 @@ export default function App() {
             onClick={() => {
               setMfaStatusMsg(null);
               setMfaCode("");
-              setMfaPhoneNumber("");
-              setMfaVerificationId(null);
+              setMfaEnrollData(null);
               setShowSecurityModal(true);
               setIsSidebarOpen(false);
             }}
@@ -558,10 +638,11 @@ export default function App() {
             activeAnalysis={activeReport}
             onAnalysisSuccess={(rep) => {
               setReports((prev) => {
-                if (prev.some(r => r.id === rep.id)) return prev;
-                return [rep, ...prev];
+                const updated = prev.filter(r => r.id !== rep.id);
+                return [rep, ...updated];
               });
               setActiveReport(rep);
+              persistLastActiveReport(rep.id);
             }}
           />
         )}
@@ -827,6 +908,12 @@ export default function App() {
           <div className="flex-1 overflow-y-auto lg:overflow-hidden h-full">
             <ReportViewer
               report={activeReport}
+              onMarkdownLoaded={(markdown) => {
+                setActiveReport((prev) => prev ? { ...prev, markdownContent: markdown } : null);
+                setReports((prev) =>
+                  prev.map((r) => (r.id === activeReport.id ? { ...r, markdownContent: markdown } : r))
+                );
+              }}
             />
           </div>
         )}
@@ -905,10 +992,10 @@ export default function App() {
                       MFA PROTOCOL: ACTIVATED
                     </h4>
                     <p className="text-[11px] text-gray-400 mt-1">
-                      Account is locked using verification challenge indices sent to registered device link.
+                      Account is protected by Supabase TOTP Authenticator verification on each sign-in.
                     </p>
                     <div className="mt-2 text-xs font-mono text-[#38BDF8] inline-block bg-[#1E293B]/40 px-2 py-0.5 rounded border border-cyan-900/30">
-                      ID: {enrolledFactors[0].phoneNumber || "SMS OTP Device"}
+                      {enrolledFactors[0].friendly_name || "Argus Authenticator"}
                     </div>
                   </div>
                 </div>
@@ -923,7 +1010,7 @@ export default function App() {
                     {isMfaActionLoading ? (
                       <RefreshCw className="w-4 h-4 animate-spin mx-auto text-red-400" />
                     ) : (
-                      "DISABLE SMS PROTOCOL"
+                      "DISABLE AUTHENTICATOR MFA"
                     )}
                   </button>
                 </div>
@@ -937,55 +1024,43 @@ export default function App() {
                       MFA STATUS: INACTIVE
                     </h4>
                     <p className="text-[10px] text-gray-400 mt-1 leading-relaxed">
-                      SMS-based Multi-Factor Authentication is currently not verified. Activate to enforce SMS identity confirmation on each system sign in.
+                      Protect your workspace with any TOTP authenticator app (Google Authenticator, 1Password, Authy).
                     </p>
                   </div>
                 </div>
 
-                {!mfaVerificationId ? (
-                  <div className="space-y-3.5">
-                    <div className="space-y-1.5">
-                      <label className="text-[10px] font-mono uppercase tracking-widest text-cyan-400 block font-bold">
-                        Secure Phone Number (E.164 Format)
-                      </label>
-                      <input
-                        type="tel"
-                        placeholder="e.g. +14155552671"
-                        value={mfaPhoneNumber}
-                        onChange={(e) => setMfaPhoneNumber(e.target.value)}
-                        className="w-full px-3 py-2 bg-[#16181D] border border-[#2D3139] hover:border-gray-500 rounded text-xs font-mono text-white placeholder-gray-600 focus:outline-none focus:border-cyan-500/50 transition-all font-bold"
-                      />
-                      <span className="text-[9px] text-gray-500 leading-tight block">
-                        Must contain + country code followed by area and local digits.
-                      </span>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={handleMfaEnrollSend}
-                      disabled={isMfaActionLoading || !mfaPhoneNumber}
-                      className="w-full py-2.5 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 text-black font-mono font-bold text-xs uppercase tracking-wider rounded transition-all cursor-pointer flex items-center justify-center gap-1.5 min-h-[44px]"
-                    >
-                      {isMfaActionLoading ? (
-                        <>
-                          <RefreshCw className="w-4 h-4 animate-spin text-black" />
-                          DISPATCHING...
-                        </>
-                      ) : (
-                        "DISPATCH DUAL-FACTOR SMS"
-                      )}
-                    </button>
-                  </div>
+                {!mfaEnrollData ? (
+                  <button
+                    type="button"
+                    onClick={handleMfaEnrollStart}
+                    disabled={isMfaActionLoading}
+                    className="w-full py-2.5 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 text-black font-mono font-bold text-xs uppercase tracking-wider rounded transition-all cursor-pointer flex items-center justify-center gap-1.5 min-h-[44px]"
+                  >
+                    {isMfaActionLoading ? (
+                      <>
+                        <RefreshCw className="w-4 h-4 animate-spin text-black" />
+                        GENERATING QR...
+                      </>
+                    ) : (
+                      "SETUP AUTHENTICATOR APP (TOTP)"
+                    )}
+                  </button>
                 ) : (
                   <form onSubmit={handleMfaEnrollSubmit} className="space-y-4 font-sans">
+                    <div className="flex flex-col items-center gap-2 bg-white p-3 rounded-lg mx-auto w-fit">
+                      <img src={mfaEnrollData.qrCode} alt="TOTP QR Code" className="w-40 h-40" />
+                    </div>
+                    <div className="text-[10px] font-mono text-gray-400 text-center break-all select-text bg-[#16181D] p-2 rounded border border-[#2D3139]">
+                      Secret: <span className="text-[#38BDF8]">{mfaEnrollData.secret}</span>
+                    </div>
                     <div className="space-y-1.5">
                       <label className="text-[10px] font-mono uppercase tracking-widest text-[#38BDF8] block font-bold">
-                        SMS Verification Pin (6-Digits)
+                        Authenticator Code (6-Digits)
                       </label>
                       <input
                         type="text"
                         maxLength={6}
-                        placeholder="•••••"
+                        placeholder="000000"
                         value={mfaCode}
                         onChange={(e) => setMfaCode(e.target.value.replace(/[^0-9]/g, ""))}
                         className="w-full text-center py-2 bg-[#16181D] border border-[#2D3139] rounded text-lg font-mono tracking-widest text-[#38BDF8] placeholder-gray-700 focus:outline-none focus:border-cyan-500/50 transition-all font-bold"
@@ -1001,7 +1076,7 @@ export default function App() {
                         {isMfaActionLoading ? (
                           <RefreshCw className="w-4 h-4 animate-spin text-black" />
                         ) : (
-                          "VALIDATE PROTOCOL & ACTIVATE"
+                          "VERIFY & ACTIVATE MFA"
                         )}
                       </button>
 
@@ -1009,11 +1084,11 @@ export default function App() {
                         type="button"
                         onClick={() => {
                           setMfaCode("");
-                          setMfaVerificationId(null);
+                          setMfaEnrollData(null);
                         }}
                         className="text-[9px] font-mono text-gray-500 hover:text-white underline uppercase tracking-wider"
                       >
-                        Change Phone Number
+                        Cancel Setup
                       </button>
                     </div>
                   </form>

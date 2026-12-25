@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "dataflow",
+  "quality": "showcase",
+  "specification": {
+    "path": "E:\\Dell Latitude Strge\\OM 2.0\\Projects\\Argus Research Assistant 2.0\\.archify\\argus-diagrams-20261225-165936\\data-and-pdf-flow.candidate.json",
+    "sha256": "46a32c43eefab318ce3aa591bc3b73265de6f71c70923378a78af16b1d8a8d4d",
+    "bytes": 7398
+  },
+  "artifact": {
+    "path": "E:\\Dell Latitude Strge\\OM 2.0\\Projects\\Argus Research Assistant 2.0\\.archify\\argus-diagrams-20261225-165936\\data-and-pdf-flow.html",
+    "sha256": "9df054a62ec4669d225f4c47435a48ddba8b2a4da0ace170d1c08ba1df60c8ab",
+    "bytes": 1224408
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "E:\\Dell Latitude Strge\\OM 2.0\\Projects\\Argus Research Assistant 2.0\\.archify\\argus-diagrams-20261225-165936\\data-and-pdf-flow.finalize.json",
+    "summaryReceipt": "E:\\Dell Latitude Strge\\OM 2.0\\Projects\\Argus Research Assistant 2.0\\.archify\\argus-diagrams-20261225-165936\\data-and-pdf-flow.finalize-summary.json",
+    "browserCheckReceipt": "E:\\Dell Latitude Strge\\OM 2.0\\Projects\\Argus Research Assistant 2.0\\.archify\\argus-diagrams-20261225-165936\\data-and-pdf-flow.browser-check.json"
+  },
+  "repositoryReferences": {
+    "status": "verified",
+    "revision": "651dcb32ad9782103b6141894630b303a73365ce",
+    "count": 39
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.4.0",
+    "availableVersion": "3.4.0",
+    "releaseNotes": null,
+    "checkedAt": "2026-12-25T11:39:27.548Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 6817,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  },
+  "visualReviewRecommendation": {
+    "action": "inspect-route-readability",
+    "signals": {
+      "resolvedCrossovers": 1
+    },
+    "reason": "Automated gates passed, but crossings or detours still need perceptual review before claiming visual quality.",
+    "affectedRoutes": {
+      "crossings": [
+        {
+          "left": {
+            "from": "pdf_store",
+            "to": "tutor_api",
+            "label": "context .md / .pdf",
+            "collectionIndex": 6,
+            "artifactIndex": 7
+          },
+          "right": {
+            "from": "gemini",
+            "to": "chat_store",
+            "label": "fallback reply",
+            "collectionIndex": 11,
+            "artifactIndex": 12
+          },
+          "point": [
+            637.5,
+            214
+          ]
+        }
+      ],
+      "detours": [],
+      "truncated": false
+    },
+    "repair": "Advisory only: this mode places or routes these relationships itself. Report them; do not remove relationships or meaning to reduce crossings."
+  }
+}

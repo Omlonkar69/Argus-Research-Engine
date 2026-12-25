@@ -2,12 +2,14 @@ import React, { useState, useEffect, useRef } from "react";
 import ReactMarkdown from "react-markdown";
 import { Play, Pause, AlertTriangle, CheckCircle, Volume2, ShieldAlert, Download, Calendar, ExternalLink, ChevronDown, Send, Bot, RefreshCw } from "lucide-react";
 import { ReportMetadata } from "../types";
+import { getAccessToken } from "../lib/supabase";
 
 interface ReportViewerProps {
   report: ReportMetadata;
+  onMarkdownLoaded?: (markdown: string) => void;
 }
 
-export default function ReportViewer({ report }: ReportViewerProps) {
+export default function ReportViewer({ report, onMarkdownLoaded }: ReportViewerProps) {
   const [activeTab, setActiveTab] = useState<"analysis" | "summary" | "tutor">("analysis");
   const [markdown, setMarkdown] = useState<string>("");
   const [isLoadingMarkdown, setIsLoadingMarkdown] = useState<boolean>(false);
@@ -55,8 +57,8 @@ export default function ReportViewer({ report }: ReportViewerProps) {
       : `Executive research summary for ${report.topic}.`);
     
     synthTextLengthRef.current = textToSpeak.length;
-    const words = textToSpeak.split(/\s+/).length;
-    const estimatedDuration = words / 2.5; 
+    const words = textToSpeak.split(/\s+/).filter(Boolean).length;
+    const estimatedDuration = Math.max(5, Math.round(words / 2.5)); 
     setDuration(estimatedDuration);
     setCurrentTime(0);
 
@@ -64,9 +66,8 @@ export default function ReportViewer({ report }: ReportViewerProps) {
     utterance.rate = playbackSpeed;
     
     utterance.onboundary = (event) => {
-      if (useSynthRef.current && event.name === "word") {
-        const charIndex = event.charIndex;
-        const progress = charIndex / synthTextLengthRef.current;
+      if (useSynthRef.current && event.charIndex !== undefined && synthTextLengthRef.current > 0) {
+        const progress = event.charIndex / synthTextLengthRef.current;
         setCurrentTime(progress * estimatedDuration);
       }
     };
@@ -109,44 +110,61 @@ export default function ReportViewer({ report }: ReportViewerProps) {
       return;
     }
 
-    const token = localStorage.getItem("argus_auth_token");
-    fetch(`/api/reports/${report.id}/markdown`, {
-      headers: { "Authorization": `Bearer ${token}` }
-    })
-      .then((res) => {
-        if (!res.ok) throw new Error("Could not retrieve report.");
-        return res.text();
+    let cancelled = false;
+    getAccessToken().then((token) => {
+      if (cancelled) return;
+      fetch(`/api/reports/${report.id}/markdown`, {
+        headers: { Authorization: `Bearer ${token || ""}` },
       })
-      .then((text) => {
-        setMarkdown(text);
-        setIsLoadingMarkdown(false);
-      })
-      .catch((err) => {
-        console.error(err);
-        setMarkdown(`### Failed to load report body.\n\nCould not fetch technical content from server. Please trigger a new research or check configuration.`);
-        setIsLoadingMarkdown(false);
-      });
+        .then((res) => {
+          if (!res.ok) throw new Error("Could not retrieve report.");
+          return res.text();
+        })
+        .then((text) => {
+          if (cancelled) return;
+          setMarkdown(text);
+          setIsLoadingMarkdown(false);
+          if (onMarkdownLoaded) {
+            onMarkdownLoaded(text);
+          }
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          console.error(err);
+          setMarkdown(`### Failed to load report body.\n\nCould not fetch technical content from server. Please trigger a new research or check configuration.`);
+          setIsLoadingMarkdown(false);
+        });
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [report]);
 
   // Load chat history for research report
   useEffect(() => {
     setChatMessages([]);
     setChatError(null);
+    let cancelled = false;
     if (report && report.id && !report.type) {
-      const token = localStorage.getItem("argus_auth_token");
-      fetch(`/api/research/chat-history/${report.id}`, {
-        headers: { "Authorization": `Bearer ${token}` }
-      })
-        .then((res) => res.json())
-        .then((data) => {
-          if (data && data.messages) {
-            setChatMessages(data.messages);
-          }
+      getAccessToken().then((token) => {
+        if (cancelled) return;
+        fetch(`/api/research/chat-history/${report.id}`, {
+          headers: { Authorization: `Bearer ${token || ""}` },
         })
-        .catch((err) => {
-          console.error("Failed to load research chat history:", err);
-        });
+          .then((res) => res.json())
+          .then((data) => {
+            if (!cancelled && data && data.messages) {
+              setChatMessages(data.messages);
+            }
+          })
+          .catch((err) => {
+            console.error("Failed to load research chat history:", err);
+          });
+      });
     }
+    return () => {
+      cancelled = true;
+    };
   }, [report, activeTab]);
 
   // Scroll chat to bottom on changes
@@ -166,12 +184,12 @@ export default function ReportViewer({ report }: ReportViewerProps) {
     setChatError(null);
 
     try {
-      const token = localStorage.getItem("argus_auth_token");
+      const token = await getAccessToken();
       const res = await fetch("/api/research/tutor", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "Authorization": `Bearer ${token}`
+          "Authorization": `Bearer ${token || ""}`
         },
         body: JSON.stringify({
           reportId: report.id,
@@ -212,48 +230,138 @@ export default function ReportViewer({ report }: ReportViewerProps) {
     "Explain the takeaways for engineering applications simply."
   ];
 
-  // Audio elements management
+  // Active timer for Web Speech API playback to drive real-time live timeline progression
   useEffect(() => {
-    if (report.hasAudio) {
-      const token = localStorage.getItem("argus_auth_token");
-      const audioUrl = `/api/reports/${report.id}/audio?token=${encodeURIComponent(token || "")}`;
-      const audio = new Audio(audioUrl);
-      
-      const onTimeUpdate = () => {
-        if (!useSynthRef.current) {
-          setCurrentTime(audio.currentTime);
-        }
-      };
-      const onLoadedMetadata = () => {
-        if (!useSynthRef.current) {
-          setDuration(audio.duration || 0);
-        }
-      };
-      const onEnded = () => {
-        if (!useSynthRef.current) {
-          setIsPlaying(false);
-        }
-      };
-      const onError = (e: any) => {
-        console.warn("Audio element failed to load, using client speech synthesis fallback.", e);
-        setupSpeechSynthesisFallback();
-      };
+    if (!isPlaying || !useSynthRef.current) return;
 
+    let lastTick = performance.now();
+    const interval = setInterval(() => {
+      const now = performance.now();
+      const deltaSec = ((now - lastTick) / 1000) * playbackSpeed;
+      lastTick = now;
+
+      setCurrentTime((prev) => {
+        const next = prev + deltaSec;
+        if (duration > 0 && next >= duration) {
+          setIsPlaying(false);
+          return duration;
+        }
+        return next;
+      });
+    }, 80);
+
+    return () => {
+      clearInterval(interval);
+    };
+  }, [isPlaying, playbackSpeed, duration]);
+
+  // Audio elements management (prefers Supabase signed URL, falls back to authenticated proxy, then Web Speech API)
+  useEffect(() => {
+    let cancelled = false;
+    let activeAudio: HTMLAudioElement | null = null;
+    let triedProxyFallback = false;
+
+    const cleanupAudio = (audio: HTMLAudioElement) => {
+      audio.pause();
+      audio.removeEventListener("timeupdate", onTimeUpdate);
+      audio.removeEventListener("loadedmetadata", onLoadedMetadata);
+      audio.removeEventListener("durationchange", onDurationChange);
+      audio.removeEventListener("canplay", onCanPlay);
+      audio.removeEventListener("play", onPlay);
+      audio.removeEventListener("pause", onPause);
+      audio.removeEventListener("ended", onEnded);
+      audio.removeEventListener("error", onError);
+    };
+
+    const updateDuration = () => {
+      if (activeAudio && activeAudio.duration && isFinite(activeAudio.duration) && activeAudio.duration > 0) {
+        setDuration(activeAudio.duration);
+      }
+    };
+    const onTimeUpdate = () => {
+      if (!useSynthRef.current && activeAudio) {
+        setCurrentTime(activeAudio.currentTime);
+        updateDuration();
+      }
+    };
+    const onLoadedMetadata = () => {
+      if (!useSynthRef.current) updateDuration();
+    };
+    const onCanPlay = () => {
+      if (!useSynthRef.current) updateDuration();
+    };
+    const onDurationChange = () => {
+      if (!useSynthRef.current) updateDuration();
+    };
+    const onEnded = () => {
+      if (!useSynthRef.current && activeAudio) {
+        setIsPlaying(false);
+        if (activeAudio.duration && isFinite(activeAudio.duration) && activeAudio.duration > 0) {
+          setCurrentTime(activeAudio.duration);
+        }
+      }
+    };
+    const onPlay = () => {
+      if (!useSynthRef.current) setIsPlaying(true);
+    };
+    const onPause = () => {
+      if (!useSynthRef.current) setIsPlaying(false);
+    };
+
+    const mountAudio = (url: string) => {
+      if (cancelled) return;
+      if (activeAudio) cleanupAudio(activeAudio);
+      const audio = new Audio(url);
+      audio.preload = "auto";
+      audio.playbackRate = playbackSpeed;
       audio.addEventListener("timeupdate", onTimeUpdate);
       audio.addEventListener("loadedmetadata", onLoadedMetadata);
+      audio.addEventListener("durationchange", onDurationChange);
+      audio.addEventListener("canplay", onCanPlay);
+      audio.addEventListener("play", onPlay);
+      audio.addEventListener("pause", onPause);
       audio.addEventListener("ended", onEnded);
       audio.addEventListener("error", onError);
-
-      // Apply initial speed
-      audio.playbackRate = playbackSpeed;
+      activeAudio = audio;
       audioRef.current = audio;
+    };
+
+    const onError = async (e: any) => {
+      if (!triedProxyFallback && report.audioUrl) {
+        triedProxyFallback = true;
+        const token = await getAccessToken();
+        if (!cancelled && token) {
+          console.warn("Signed audio URL failed, retrying authenticated proxy endpoint.");
+          mountAudio(`/api/reports/${report.id}/audio?token=${encodeURIComponent(token)}`);
+          return;
+        }
+      }
+      console.warn("Audio element failed to load or play, using client speech synthesis fallback.", e);
+      audioRef.current = null;
+      setupSpeechSynthesisFallback();
+    };
+
+    if (report.hasAudio) {
+      useSynthRef.current = false;
+      const textToSpeak = report.speechText || (report.briefingSummary
+        ? report.briefingSummary.replace(/<br\s*\/?>/gi, " ").replace(/[*_#`~]/g, "").trim()
+        : `Executive research summary for ${report.topic}.`);
+      const words = textToSpeak.split(/\s+/).filter(Boolean).length;
+      setDuration(Math.max(10, Math.round(words / 2.5)));
+
+      if (report.audioUrl) {
+        mountAudio(report.audioUrl);
+      } else {
+        getAccessToken().then((token) => {
+          if (cancelled || !token) return;
+          triedProxyFallback = true;
+          mountAudio(`/api/reports/${report.id}/audio?token=${encodeURIComponent(token)}`);
+        });
+      }
 
       return () => {
-        audio.pause();
-        audio.removeEventListener("timeupdate", onTimeUpdate);
-        audio.removeEventListener("loadedmetadata", onLoadedMetadata);
-        audio.removeEventListener("ended", onEnded);
-        audio.removeEventListener("error", onError);
+        cancelled = true;
+        if (activeAudio) cleanupAudio(activeAudio);
       };
     } else {
       audioRef.current = null;
@@ -273,41 +381,6 @@ export default function ReportViewer({ report }: ReportViewerProps) {
     if (useSynthRef.current) {
       if (utteranceRef.current) {
         utteranceRef.current.rate = playbackSpeed;
-      }
-      if (isPlaying) {
-        window.speechSynthesis.cancel();
-        const textToSpeak = report.speechText || (report.briefingSummary
-          ? report.briefingSummary.replace(/<br\s*\/?>/gi, " ").replace(/[*_#`~]/g, "").trim()
-          : `Executive research summary for ${report.topic}.`);
-        
-        const progressPercent = duration > 0 ? currentTime / duration : 0;
-        const startIndex = Math.min(textToSpeak.length - 1, Math.max(0, Math.floor(progressPercent * textToSpeak.length)));
-        const remainingText = textToSpeak.substring(startIndex);
-        
-        const newUtterance = new SpeechSynthesisUtterance(remainingText);
-        newUtterance.rate = playbackSpeed;
-        
-        newUtterance.onboundary = (event) => {
-          if (useSynthRef.current && event.name === "word") {
-            const charIndex = event.charIndex;
-            const progress = (startIndex + charIndex) / textToSpeak.length;
-            const wordsCount = textToSpeak.split(/\s+/).length;
-            const fullDuration = wordsCount / 2.5;
-            setCurrentTime(progress * fullDuration);
-          }
-        };
-
-        newUtterance.onend = () => {
-          if (useSynthRef.current) {
-            setIsPlaying(false);
-            setCurrentTime(duration);
-          }
-        };
-
-        newUtterance.onerror = () => setIsPlaying(false);
-
-        utteranceRef.current = newUtterance;
-        window.speechSynthesis.speak(newUtterance);
       }
     } else {
       if (audioRef.current) {
@@ -333,50 +406,52 @@ export default function ReportViewer({ report }: ReportViewerProps) {
         }
         setIsPlaying(true);
       }
-    } else {
-      if (audioRef.current) {
-        if (isPlaying) {
-          audioRef.current.pause();
-          setIsPlaying(false);
-        } else {
-          audioRef.current.play().catch((err) => {
-            console.warn("Audio play failed, falling back to speech synthesis.", err);
-            useSynthRef.current = true;
-            setupSpeechSynthesisFallback();
-            if (utteranceRef.current) {
-              utteranceRef.current.rate = playbackSpeed;
-              window.speechSynthesis.speak(utteranceRef.current);
-            }
-          });
-          setIsPlaying(true);
-        }
+    } else if (audioRef.current) {
+      if (isPlaying) {
+        audioRef.current.pause();
+        setIsPlaying(false);
+      } else {
+        audioRef.current.play().catch((err) => {
+          console.warn("Audio play failed, falling back to speech synthesis.", err);
+          useSynthRef.current = true;
+          setupSpeechSynthesisFallback();
+          if (utteranceRef.current) {
+            utteranceRef.current.rate = playbackSpeed;
+            window.speechSynthesis.speak(utteranceRef.current);
+          }
+        });
+        setIsPlaying(true);
       }
     }
   };
 
   const handleSeek = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!progressRef.current || duration === 0) return;
+    if (!progressRef.current || !duration || !isFinite(duration) || duration <= 0) return;
     const rect = progressRef.current.getBoundingClientRect();
-    const clickX = e.clientX - rect.left;
+    const clickX = Math.max(0, Math.min(e.clientX - rect.left, rect.width));
     const percentage = clickX / rect.width;
     const newTime = percentage * duration;
 
+    setCurrentTime(newTime);
+
     if (useSynthRef.current) {
-      setCurrentTime(newTime);
       const textToSpeak = report.speechText || (report.briefingSummary
         ? report.briefingSummary.replace(/<br\s*\/?>/gi, " ").replace(/[*_#`~]/g, "").trim()
         : `Executive research summary for ${report.topic}.`);
       
-      const startIndex = Math.min(textToSpeak.length - 1, Math.max(0, Math.floor(percentage * textToSpeak.length)));
+      const targetChar = Math.min(textToSpeak.length - 1, Math.max(0, Math.floor(percentage * textToSpeak.length)));
+      const spaceIdx = textToSpeak.indexOf(" ", targetChar);
+      const startOffset = (spaceIdx !== -1 && spaceIdx < targetChar + 25) ? spaceIdx + 1 : targetChar;
+      const remainingText = textToSpeak.substring(startOffset);
+
       window.speechSynthesis.cancel();
       
-      const newUtterance = new SpeechSynthesisUtterance(textToSpeak.substring(startIndex));
+      const newUtterance = new SpeechSynthesisUtterance(remainingText);
       newUtterance.rate = playbackSpeed;
       
       newUtterance.onboundary = (event) => {
-        if (useSynthRef.current && event.name === "word") {
-          const charIndex = event.charIndex;
-          const progress = (startIndex + charIndex) / textToSpeak.length;
+        if (useSynthRef.current && event.charIndex !== undefined && textToSpeak.length > 0) {
+          const progress = (startOffset + event.charIndex) / textToSpeak.length;
           setCurrentTime(progress * duration);
         }
       };
@@ -394,11 +469,8 @@ export default function ReportViewer({ report }: ReportViewerProps) {
       if (isPlaying) {
         window.speechSynthesis.speak(newUtterance);
       }
-    } else {
-      if (audioRef.current) {
-        audioRef.current.currentTime = newTime;
-        setCurrentTime(newTime);
-      }
+    } else if (audioRef.current) {
+      audioRef.current.currentTime = newTime;
     }
   };
 
@@ -467,6 +539,7 @@ export default function ReportViewer({ report }: ReportViewerProps) {
   };
 
   const formatTime = (secs: number) => {
+    if (!secs || !isFinite(secs) || isNaN(secs) || secs < 0) return "0:00";
     const mins = Math.floor(secs / 60);
     const remainingSecs = Math.floor(secs % 60);
     return `${mins}:${remainingSecs < 10 ? "0" : ""}${remainingSecs}`;
@@ -555,19 +628,23 @@ export default function ReportViewer({ report }: ReportViewerProps) {
             <div
               ref={progressRef}
               onClick={handleSeek}
-              className="relative h-1 flex-1 rounded bg-[#2D3139] cursor-pointer overflow-hidden group hover:h-2 transition-all"
+              className="relative h-1.5 flex-1 rounded bg-[#2D3139] cursor-pointer overflow-hidden group hover:h-2.5 transition-all"
               id="audio-seek-progress"
             >
               <div
-                className="absolute inset-y-0 left-0 bg-[#38BDF8] rounded transition-all"
-                style={{ width: `${duration ? (currentTime / duration) * 100 : 0}%` }}
+                className="absolute inset-y-0 left-0 bg-[#38BDF8] rounded transition-all duration-75"
+                style={{
+                  width: `${(duration && isFinite(duration) && duration > 0)
+                    ? Math.min(100, Math.max(0, (currentTime / duration) * 100))
+                    : 0}%`
+                }}
               />
             </div>
             <span className="text-[10px] font-mono text-gray-400">{formatTime(duration || 0)}</span>
             
             {/* Added: Audio remaining duration badge as requested */}
             <span className="text-[10px] font-mono text-cyan-400 font-bold bg-cyan-950/40 px-2 py-0.5 rounded border border-cyan-800/30 whitespace-nowrap">
-              -{formatTime(Math.max(0, duration - currentTime))} left
+              -{formatTime(Math.max(0, (duration || 0) - currentTime))} left
             </span>
           </div>
 
